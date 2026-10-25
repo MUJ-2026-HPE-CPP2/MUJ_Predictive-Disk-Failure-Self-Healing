@@ -61,8 +61,8 @@ def latest_row_per_drive(
 
     Sorts by `date` alone, not `[drive_id, date]`: at fleet scale, a
     multi-column sort keyed partly on the string `drive_id` forces Polars
-    to row-encode that string into the sort key, which is materially more
-    expensive than a plain date comparison - this is the same
+    to row-encode that string into the sort key, which is materially
+    more expensive than a plain date comparison - this is the same
     `arg_sort_multiple::<BinaryType>` cost that crashed the analogous sort
     in src/preprocess/telemetry_gaps.py and src/features/pivot.py against
     real data. A stable global sort by `date` alone still guarantees every
@@ -86,22 +86,21 @@ def latest_row_per_drive(
         return gold_features.sort("date").group_by("drive_id", maintain_order=True).last()
 
     scan = gold_features.lazy()
-    # Collected, not kept lazy: one row per drive (~341k rows of two columns
-    # on real data), so it is small. Left lazy, Polars treats the two sides
-    # as the same scan and caches the whole table with every column (~200
-    # columns, ~20 GB) for the join - measured as an out-of-memory exit at
-    # the first chunk on real data. An eager right side has no shared cache.
     latest_dates = (
         scan.select(["drive_id", "date"])
         .group_by("drive_id")
         .agg(pl.col("date").max().alias("date"))
         .collect()
     )
-    # No out_path is passed, so chunked_inner_join always returns a
-    # DataFrame here at runtime - _as_dataframe narrows the type instead
-    # of a bare assert (which vanishes under -O).
+    # Collected, not kept lazy: one row per drive (~341k rows of two columns
+    # on real data), so it is small. Left lazy, Polars treats the two sides
+    # as the same scan and caches the whole table with every column (~200
+    # columns, ~20 GB) for the join - measured as an out-of-memory exit at
+    # the first chunk on real data. An eager right side has no shared cache.
     return _as_dataframe(
-        chunked_inner_join(scan, latest_dates, on=["drive_id", "date"], chunk_rows=chunk_rows),
+        chunked_inner_join(
+            scan, latest_dates, on=["drive_id", "date"], chunk_rows=chunk_rows
+        ),
         context="latest_row_per_drive's chunked join",
     )
 
@@ -114,7 +113,9 @@ def join_feature_maturity(
     itself - `score_latest_drive_day` will raise a clear `ValueError` if
     it's missing, so callers must join it in via this function first."""
     return latest_features.join(
-        drive_metadata.select(["drive_id", "feature_maturity"]), on="drive_id", how="left"
+        drive_metadata.select(["drive_id", "feature_maturity"]),
+        on="drive_id",
+        how="left",
     )
 
 
@@ -127,20 +128,41 @@ def score_latest_drive_day(
     model_version: str,
     horizon_days: int,
     as_of: dt.datetime,
+    calibrator: Any | None = None,
 ) -> list[PredictionOutput]:
     """`latest_features` is one row per drive (its most recent gold-feature
     row - see `pipelines/score_fleet.py::_latest_row_per_drive`) and must
     carry `REQUIRED_CONFIDENCE_COLUMNS` plus every column in
-    `feature_columns`. Returns one validated `PredictionOutput` per row."""
-    missing = [c for c in REQUIRED_CONFIDENCE_COLUMNS if c not in latest_features.columns]
+    `feature_columns`. Returns one validated `PredictionOutput` per row.
+
+    `p_fail` retains the raw model score used by existing action-tier
+    thresholds. `calibrated_p_fail` stores the calibrated probability when
+    a calibrator is provided; it is None for callers without one."""
+    missing = [
+        column
+        for column in REQUIRED_CONFIDENCE_COLUMNS
+        if column not in latest_features.columns
+    ]
     if missing:
-        raise ValueError(f"latest_features is missing required columns: {missing}")
+        raise ValueError(
+            f"latest_features is missing required columns: {missing}"
+        )
 
     x = latest_features.select(feature_columns).fill_null(0.0).to_numpy()
     p_fail_scores = np.asarray(predict_proba_positive(model, x))
 
+    calibrated_scores = (
+        np.asarray(calibrator.transform(p_fail_scores), dtype=float)
+        if calibrator is not None
+        else None
+    )
+
     predictions = []
-    for row, p_fail in zip(latest_features.to_dicts(), p_fail_scores, strict=True):
+    rows = latest_features.to_dicts()
+
+    for index, (row, p_fail) in enumerate(
+        zip(rows, p_fail_scores, strict=True)
+    ):
         confidence = FeatureConfidence(
             drive_id=row["drive_id"],
             as_of=as_of,
@@ -150,6 +172,7 @@ def score_latest_drive_day(
             feature_confidence=row["feature_confidence"],
             feature_maturity=FeatureMaturity(row["feature_maturity"]),
         )
+
         predictions.append(
             PredictionOutput(
                 drive_id=row["drive_id"],
@@ -158,9 +181,15 @@ def score_latest_drive_day(
                 model_version=model_version,
                 horizon_days=horizon_days,
                 p_fail=float(p_fail),
+                calibrated_p_fail=(
+                    float(calibrated_scores[index])
+                    if calibrated_scores is not None
+                    else None
+                ),
                 feature_confidence=confidence,
             )
         )
+
     return predictions
 
 
@@ -177,18 +206,34 @@ def propose_actions(
     (a MONITOR "proposal" isn't actionable, so it's omitted)."""
     stale_telemetry_by_drive = stale_telemetry_by_drive or {}
     proposals = []
+
     for prediction in predictions:
         confidence = prediction.feature_confidence
+
+        # Keep action decisions based on the raw score because the
+        # configured action-tier thresholds were tuned on raw scores.
         tier = determine_action_tier(
             p_fail=prediction.p_fail,
             feature_confidence=confidence.feature_confidence,
             feature_maturity=confidence.feature_maturity,
-            stale_telemetry=stale_telemetry_by_drive.get(prediction.drive_id, False),
+            stale_telemetry=stale_telemetry_by_drive.get(
+                prediction.drive_id, False
+            ),
             action_thresholds=action_thresholds,
-            min_confidence_for_destructive_action=min_confidence_for_destructive_action,
+            min_confidence_for_destructive_action=(
+                min_confidence_for_destructive_action
+            ),
         )
+
         if tier == ActionTier.MONITOR:
             continue
+
+        calibrated_note = (
+            f", calibrated_p_fail={prediction.calibrated_p_fail:.3f}"
+            if prediction.calibrated_p_fail is not None
+            else ""
+        )
+
         proposals.append(
             ActionProposal(
                 action_id=str(uuid.uuid4()),
@@ -196,11 +241,13 @@ def propose_actions(
                 proposed_action=tier,
                 prediction=prediction,
                 rationale=(
-                    f"p_fail={prediction.p_fail:.3f} triggers {tier.value} "
+                    f"raw_p_fail={prediction.p_fail:.3f}"
+                    f"{calibrated_note} triggers {tier.value} "
                     f"(feature_confidence={confidence.feature_confidence:.2f}, "
                     f"feature_maturity={confidence.feature_maturity.value})"
                 ),
                 created_at=prediction.as_of,
             )
         )
+
     return proposals
