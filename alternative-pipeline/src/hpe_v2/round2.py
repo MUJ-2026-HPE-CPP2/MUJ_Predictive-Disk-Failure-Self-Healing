@@ -14,7 +14,7 @@ import polars as pl
 
 from . import evaluate as E
 from . import improve as I
-from .features import model_cols
+from .features import model_cols, apply_bounds, BOUND_COLS
 
 COHORT_SRC = [f"smart_{i}_raw" for i in (5, 187, 188, 197, 198)] + [f"s{i}_d30" for i in (5, 187, 188, 197, 198)]
 PRIOR_N = 500.0   # smoothing (pseudo-drives) for the model-level failure rate
@@ -25,7 +25,7 @@ class Store(I.Store):
         self.dir = os.path.join(root, "hpe_v2_round2"); os.makedirs(self.dir, exist_ok=True)
 
 
-def _feat_glob(cfg, split): return cfg.p("feat", split, "*.parquet")
+def _feat_glob(cfg, split): return cfg.feat(split, "*.parquet")
 
 
 # ---------- A1: cohort features ----------
@@ -33,8 +33,9 @@ def model_fail_rate(cfg):
     """Per drive model, from TRAIN rows only: share of drives with a label30=1 row
     (i.e. failure within 30 days of a training row, never later than 2026-04-15),
     smoothed toward the global rate."""
-    tr = pl.scan_parquet(_feat_glob(cfg, "train")).select("drive_id", "model", "label30") \
-        .group_by("drive_id").agg(pl.col("model").first(), pl.col("label30").max()).collect()
+    tr = apply_bounds(pl.scan_parquet(_feat_glob(cfg, "train")).select(["drive_id", "model", "label30"] + BOUND_COLS)
+                      .collect(), cfg, "train") \
+        .group_by("drive_id").agg(pl.col("model").first(), pl.col("label30").max())
     g = float(tr["label30"].mean())
     r = tr.group_by("model").agg(pl.len().alias("n"), pl.col("label30").sum().alias("f")).with_columns(
         ((pl.col("f") + PRIOR_N * g) / (pl.col("n") + PRIOR_N)).cast(pl.Float32).alias("c_model_fail_rate"))
@@ -45,8 +46,8 @@ def cohort_split(cfg, split, rates, g):
     """Weighted (w restores the train sampling) mean/std per (date, model) of
     log1p(clip(x,0)); features: z-score, x minus cohort mean, share of the cohort
     above zero, cohort size."""
-    cols = ["drive_id", "date", "model", "w"] + COHORT_SRC
-    df = pl.scan_parquet(_feat_glob(cfg, split)).select(cols).collect()
+    cols = list(dict.fromkeys(["drive_id", "date", "model", "w"] + COHORT_SRC + BOUND_COLS))
+    df = apply_bounds(pl.scan_parquet(_feat_glob(cfg, split)).select(cols).collect(), cfg, split)  # bounded train sample + w
     lx = [pl.col(c).cast(pl.Float32).clip(lower_bound=0).log1p().alias(f"_l{c}") for c in COHORT_SRC]
     df = df.with_columns(lx)
     key = ["date", "model"]
@@ -93,7 +94,7 @@ def cohort_cols(S):
 
 # ---------- data loading ----------
 def load_split(cfg, S, split, cohort, files=None):
-    df = pl.read_parquet(files or _feat_glob(cfg, split))
+    df = apply_bounds(pl.read_parquet(files or _feat_glob(cfg, split)), cfg, split)   # leak-free t/event + train sample
     an = cfg.p(f"anomaly_{split}.parquet")       # pipeline used features.load(cfg, s, an)
     if os.path.exists(an):
         df = df.join(pl.read_parquet(an), on=["drive_id", "date"], how="left")
@@ -237,16 +238,19 @@ def score_frames(cfg, S, variants):
             if os.path.exists(p): df = df.join(pl.read_parquet(p, columns=["drive_id", "date", m]), on=["drive_id", "date"], how="left")
         for v in variants:
             df = df.join(pl.read_parquet(S.p(f"pred_{v}_{s}.parquet"), columns=["drive_id", "date", v]), on=["drive_id", "date"], how="left")
-        fam = pl.read_parquet(_feat_glob(cfg, s), columns=["drive_id", "family"]).unique("drive_id")
+        if os.path.exists(cfg.p("families.parquet")):   # clean run: train-period families
+            fam = pl.read_parquet(cfg.p("families.parquet"))
+        else:
+            fam = pl.read_parquet(_feat_glob(cfg, s), columns=["drive_id", "family"]).unique("drive_id")
         df = df.join(fam, on="drive_id", how="left")
         if s == "val": val = df
         else: test = df
     return val, test
 
 
-def ens(df, a, b, name):
-    r = lambda c: df[c].rank() / df.height     # same as pipeline.step_evaluate
-    return df.with_columns(((r(a) + r(b)) / 2).alias(name))
+def ens(df, a, b, name, ref):
+    """Rank average against the VALIDATION frame `ref` (same as pipeline.step_evaluate)."""
+    return E.rank_ens(df, ref, a, b, name)
 
 
 def step_evaluate(cfg, S, n_boot=2000):
@@ -259,9 +263,9 @@ def step_evaluate(cfg, S, n_boot=2000):
     best = max(aps, key=aps.get)          # chosen on VALIDATION drive AP
     cols = cands[:]
     if "tcn" in test.columns:
-        val, test = ens(val, "aft", "tcn", "ens_aft_tcn"), ens(test, "aft", "tcn", "ens_aft_tcn"); cols.append("ens_aft_tcn")
+        test, val = ens(test, "aft", "tcn", "ens_aft_tcn", val), ens(val, "aft", "tcn", "ens_aft_tcn", val); cols.append("ens_aft_tcn")
         if best != "aft":
-            val, test = ens(val, best, "tcn", "ens_best_tcn"), ens(test, best, "tcn", "ens_best_tcn"); cols.append("ens_best_tcn")
+            test, val = ens(test, best, "tcn", "ens_best_tcn", val), ens(val, best, "tcn", "ens_best_tcn", val); cols.append("ens_best_tcn")
     rows, summ = [], {"val_drive_ap": aps, "best_aft_by_val_ap": best}
     for c in cols:
         dv, dt_ = I.drive_table(val, [c]), I.drive_table(test, [c])

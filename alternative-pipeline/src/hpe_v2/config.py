@@ -6,7 +6,7 @@ import os
 
 
 class Cfg:
-    def __init__(self, smoke=False, root="/content/drive/MyDrive/HPE_v2", local_root="/content"):
+    def __init__(self, smoke=False, root="/content/drive/MyDrive/HPE_v2", local_root="/content", feat_root=None):
         self.smoke = smoke
         self.base_url = "https://f001.backblazeb2.com/file/Backblaze-Hard-Drive-Data"
         self.quarters = ["Q1_2026", "Q2_2026"]
@@ -24,6 +24,17 @@ class Cfg:
         self.train_last = self.train_end_cfg - dt.timedelta(days=self.horizon)  # 2026-03-16
         self.val_start, self.val_end = dt.date(2026, 4, 16), dt.date(2026, 5, 10)
         self.test_start, self.test_end = dt.date(2026, 5, 11), dt.date(2026, 5, 31)
+        # LEAK FIX (2026-10-26): last day whose failure information may enter a
+        # split's survival target (t, event) and its train-row sampling. Matches
+        # the original repo's survival_bounds: train_last + horizon = 2026-04-15.
+        # Validation (early stopping / thresholds / calibration only): val_end + horizon.
+        # Test rows are evaluation only and keep their full targets (None = unbounded).
+        self.surv_bound = {"train": self.train_end_cfg,
+                           "val": self.val_end + dt.timedelta(days=self.horizon),   # 2026-06-09
+                           "test": None}
+        # features are read from <feat_root>/feat (default: this run's work dir);
+        # lets the leak-fix rerun reuse the existing feature parquet read-only
+        self.feat_root = feat_root
         self.n_buckets = 4 if smoke else 64           # drive-hash batches
         self.smoke_keep_per_mille = 20                # SMOKE: keep ~2% of drives
         self.neg_every = 7                            # keep ~1 in 7 healthy train rows
@@ -40,3 +51,6 @@ class Cfg:
 
     def p(self, *parts):
         return os.path.join(self.work, *parts)
+
+    def feat(self, *parts):
+        return os.path.join(self.feat_root or self.work, "feat", *parts)

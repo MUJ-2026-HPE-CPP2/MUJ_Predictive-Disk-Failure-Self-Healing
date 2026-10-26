@@ -10,17 +10,24 @@ import torch.nn as nn
 SEQ_ATTRS = [5, 7, 187, 188, 193, 194, 197, 198, 199, 241, 242]
 
 
-def build_tensor(cfg, drives):
-    path = os.path.join(cfg.raw, "seq_tensor.npy")  # local disk: random writes are slow on Drive
+def build_tensor(cfg, drives, daily_dir=None, name="seq_tensor.npy"):
+    """daily_dir: folder of daily parquet (default cfg.p('daily')). The tensor is
+    raw SMART values (log1p, no fitted parameter); `name` lets a run use its own file."""
+    daily_dir = daily_dir or cfg.p("daily")
+    path = os.path.join(cfg.raw, name)  # local disk: random writes are slow on Drive
     n_days = (cfg.data_end - cfg.data_start).days + 1
     ids = drives.select("drive_id").with_row_index("di")
     if os.path.exists(path):
-        return np.load(path, mmap_mode="r"), ids
+        D = np.load(path, mmap_mode="r")
+        if D.shape[0] == len(ids) and D.shape[1] == n_days:
+            return D, ids
+        os.remove(path)   # built for another drive table: rebuild
     C = len(SEQ_ATTRS) + 1
     D = np.lib.format.open_memmap(path + ".tmp", mode="w+", dtype=np.float16,
                                   shape=(len(ids), n_days, C))
-    for f in sorted(os.listdir(cfg.p("daily"))):
-        df = pl.read_parquet(cfg.p("daily", f), columns=["drive_id", "date"] + [f"smart_{i}_raw" for i in SEQ_ATTRS])
+    for f in sorted(os.listdir(daily_dir)):
+        if not f.endswith(".parquet"): continue
+        df = pl.read_parquet(os.path.join(daily_dir, f), columns=["drive_id", "date"] + [f"smart_{i}_raw" for i in SEQ_ATTRS])
         df = df.join(ids, on="drive_id").filter(pl.col("date") <= cfg.data_end)
         di = df["di"].to_numpy()
         dd = df.select((pl.col("date") - pl.lit(cfg.data_start)).dt.total_days())[:, 0].to_numpy()

@@ -57,8 +57,8 @@ def load_rows(work, split):
         else:
             print(f"[{split}] pred_{m} missing - skipped", flush=True)
     if "aft" in df.columns and "tcn" in df.columns:   # identical to pipeline.step_evaluate
-        r = lambda c: df[c].rank() / df.height
-        df = df.with_columns(((r("aft") + r("tcn")) / 2).alias("ens_aft_tcn"))
+        ref = df if split == "val" else load_rows(work, "val")   # ranks vs VALIDATION only
+        df = E.rank_ens(df, ref, "aft", "tcn", "ens_aft_tcn")
     return df
 
 
@@ -86,7 +86,10 @@ def op_point(yt, st, thr, n_boot=0):
 
 
 def scale_budget(b, yv, yt):
-    return b * int((yv == 0).sum()) / max(1, int((yt == 0).sum()))
+    """Test false-alarm budget -> allowed validation false positives.
+    CLEAN RUN: scaled by the number of test DRIVES (label-free), not by the
+    number of healthy test drives, which needs the test labels."""
+    return b * int((yv == 0).sum()) / max(1, len(yt))
 
 
 def tradeoff_rows(name, yv, sv, yt, st, n_boot):

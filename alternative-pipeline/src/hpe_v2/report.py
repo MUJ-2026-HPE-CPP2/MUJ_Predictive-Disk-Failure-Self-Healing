@@ -35,7 +35,7 @@ def splits(cfg):
     out = pl.DataFrame([dict(part=a, start=str(b), end=str(c), use=e) for a, b, c, e in rows])
     counts = {}
     for s in ("train", "val", "test"):
-        files = glob.glob(cfg.p("feat", s, "*.parquet"))
+        files = glob.glob(cfg.feat(s, "*.parquet"))
         if files:
             t = pl.scan_parquet(files).select(pl.len(), pl.col("drive_id").n_unique(), pl.col("label30").sum()).collect()
             counts[s] = dict(rows=t[0, 0], drives=t[0, 1], positive_rows=int(t[0, 2]))
@@ -43,7 +43,7 @@ def splits(cfg):
 
 
 def feature_summary(cfg):
-    f = glob.glob(cfg.p("feat", "val", "*.parquet"))[0]
+    f = glob.glob(cfg.feat("val", "*.parquet"))[0]
     cols = [c for c in pl.read_parquet_schema(f) if c not in features.META and c != "smart_rule"]
     groups = {}
     for c in cols:

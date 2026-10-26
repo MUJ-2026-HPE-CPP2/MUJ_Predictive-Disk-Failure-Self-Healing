@@ -34,6 +34,19 @@ def drive_table(cfg):
     return d
 
 
+def train_families(cfg, drives):
+    """CLEAN RUN: the same family rule as drive_table, but the per-model drive
+    counts use only drives first seen on or before cfg.train_last, so no
+    information from after the training period decides the grouping.
+    Returns drive_id, family for every drive (models unseen in training pool
+    by vendor prefix)."""
+    seen = drives.filter(pl.col("first_date") <= cfg.train_last)
+    counts = seen.group_by("model").len()
+    big = set(counts.filter(pl.col("len") >= (50 if cfg.smoke else 2000))["model"].to_list())
+    return drives.select("drive_id", pl.when(pl.col("model").is_in(list(big))).then(pl.col("model"))
+                         .otherwise(pl.lit("other_") + pl.col("model").str.slice(0, 2)).alias("family"))
+
+
 def _temporal(df):
     """Every expression has at most ONE .over() at its outermost level (nested
     window expressions are rejected by newer polars). Helper columns are
@@ -81,7 +94,7 @@ def build(cfg, drives):
     """Writes train/val/test parquet per bucket. Train rows are sampled: every
     row within near_fail_days of a failure + ~1/neg_every of the rest, with
     weight w restoring the original mix."""
-    dirs = {s: cfg.p("feat", s) for s in ("train", "val", "test")}
+    dirs = {s: cfg.feat(s) for s in ("train", "val", "test")}
     for d in dirs.values():
         os.makedirs(d, exist_ok=True)
     nb = cfg.n_buckets
@@ -96,26 +109,19 @@ def build(cfg, drives):
         df = df.filter(pl.col("fail_date").is_null() | (pl.col("date") <= pl.col("fail_date")))
         df = _temporal(df)
         dtf = (pl.col("fail_date") - pl.col("date")).dt.total_days()
-        tcens = (pl.col("last_date") - pl.col("date")).dt.total_days()
         df = df.with_columns(
-            pl.col("fail_date").is_not_null().cast(pl.Int8).alias("event"),
-            pl.when(pl.col("fail_date").is_not_null()).then(dtf).otherwise(tcens).alias("t"),
+            pl.lit(0, dtype=pl.Int8).alias("event"), pl.lit(0, dtype=pl.Int64).alias("t"),  # set per split below
             (dtf.fill_null(10**6) <= cfg.horizon).cast(pl.Int8).alias("label30"),
             pl.when(pl.col("date") <= cfg.train_last).then(pl.lit("train"))
             .when(pl.col("date").is_between(cfg.val_start, cfg.val_end)).then(pl.lit("val"))
             .when(pl.col("date").is_between(cfg.test_start, cfg.test_end)).then(pl.lit("test"))
-            .otherwise(None).alias("split"))
-        near = dtf.fill_null(10**6) <= cfg.near_fail_days
-        keep = ((pl.col("date").dt.ordinal_day() + pl.col("h1000")) % cfg.neg_every == 0)
-        df = df.with_columns(pl.when(near).then(1.0).otherwise(float(cfg.neg_every)).cast(pl.Float32).alias("w"))
+            .otherwise(None).alias("split"),
+            pl.lit(1.0, dtype=pl.Float32).alias("w"))
         f32 = [c for c, t in df.schema.items() if t in (pl.Float64,) and c not in META]
         df = df.with_columns([pl.col(c).cast(pl.Float32) for c in f32])
         for s in dirs:
-            part = df.filter(pl.col("split") == s)
-            if s == "train":
-                part = part.filter(near | keep)
-            else:
-                part = part.with_columns(pl.lit(1.0, dtype=pl.Float32).alias("w"))
+            # targets + train sampling only ever see failures up to cfg.surv_bound[s]
+            part = apply_bounds(df.filter(pl.col("split") == s), cfg, s)
             dest = os.path.join(dirs[s], f"b{b:03d}.parquet")
             part.write_parquet(dest + ".tmp", compression="zstd")
             os.replace(dest + ".tmp", dest)
@@ -124,9 +130,68 @@ def build(cfg, drives):
     return dirs
 
 
+# ---------------------------------------------------------------------------
+# LEAK FIX (2026-10-26). The survival target (t, event) and the train-row
+# sampling used to read each drive's true fail_date / last_date up to
+# 2026-06-30, so training rows (<= 2026-03-16) learned from failures in the
+# validation and test periods. Everything that sets t / event / train sampling
+# now goes through the two functions below, bounded by cfg.surv_bound[split]:
+#   fail_date <= B          -> event = 1, t = fail_date - date
+#   otherwise               -> event = 0, t = min(last_date, B) - date
+# label30 is NOT touched (it only looks `horizon` days ahead, which is already
+# inside the bound for every split).
+# ---------------------------------------------------------------------------
+def survival_target(df, cfg, split):
+    """Returns df with t (days, Int64) and event (Int8) recomputed from date,
+    fail_date and last_date using only failures on or before cfg.surv_bound[split]
+    (test: no bound, evaluation only)."""
+    bound = cfg.surv_bound.get(split)
+    date, fd, ld = pl.col("date"), pl.col("fail_date"), pl.col("last_date")
+    if bound is None:
+        ev = fd.is_not_null()
+        end = pl.when(ev).then(fd).otherwise(ld)
+    else:
+        b = pl.lit(bound, dtype=pl.Date)
+        ev = fd.is_not_null() & (fd <= b)
+        end = pl.when(ev).then(fd).otherwise(pl.min_horizontal(ld, b))
+    return df.with_columns(ev.cast(pl.Int8).alias("event"), (end - date).dt.total_days().cast(pl.Int64).alias("t"))
+
+
+def train_sample(df, cfg):
+    """Train-row sampling: keep every row within near_fail_days of a failure that
+    happens on or before the train bound (weight 1), and ~1/neg_every of the
+    rest (weight neg_every). Deterministic, so applying it to parquet built with
+    the old (unbounded) rule gives exactly the rows/weights the bounded rule
+    would have written: old kept rows are a superset of the new ones."""
+    bound = cfg.surv_bound.get("train")
+    dtf = (pl.col("fail_date") - pl.col("date")).dt.total_days()
+    near = dtf.fill_null(10**6) <= cfg.near_fail_days
+    if bound is not None:
+        near = near & (pl.col("fail_date") <= pl.lit(bound, dtype=pl.Date)).fill_null(False)
+    keep = ((pl.col("date").dt.ordinal_day() + pl.col("h1000")) % cfg.neg_every == 0)
+    return (df.filter(near | keep)
+            .with_columns(pl.when(near).then(1.0).otherwise(float(cfg.neg_every)).cast(pl.Float32).alias("w")))
+
+
+def apply_bounds(df, cfg, split):
+    """The one place targets are made leak-free. Idempotent."""
+    df = survival_target(df, cfg, split)
+    if split == "train":
+        df = train_sample(df, cfg)
+    return df
+
+
+BOUND_COLS = ["date", "fail_date", "last_date", "h1000", "w"]
+
+
 
 def load(cfg, split, extra=None, columns=None):
-    df = pl.read_parquet(cfg.p("feat", split, "*.parquet"), columns=columns)
+    """Reads a split and ALWAYS re-applies the bounded targets / train sampling,
+    so feature parquet written before the leak fix is safe to reuse."""
+    cols = None if columns is None else list(dict.fromkeys(list(columns) + BOUND_COLS))
+    df = apply_bounds(pl.read_parquet(cfg.feat(split, "*.parquet"), columns=cols), cfg, split)
+    if columns is not None:
+        df = df.select(columns)
     if extra is not None and os.path.exists(extra.format(split=split)):
         df = df.join(pl.read_parquet(extra.format(split=split)), on=["drive_id", "date"], how="left")
     return df

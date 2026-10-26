@@ -179,10 +179,8 @@ def step_evaluate(cfg, baseline):
     from sklearn.metrics import precision_recall_curve
     val, test = load_scores(cfg, "val"), load_scores(cfg, "test")
     if "aft" in test.columns and "tcn" in test.columns:
-        def ens(df):
-            r = lambda c: df[c].rank() / df.height
-            return df.with_columns(((r("aft") + r("tcn")) / 2).alias("ens_aft_tcn"))
-        val, test = ens(val), ens(test)
+        # ranks against the VALIDATION distribution only (clean run: no test-fitted transform)
+        val, test = evaluate.rank_ens(val, val, "aft", "tcn", "ens_aft_tcn"), evaluate.rank_ens(test, val, "aft", "tcn", "ens_aft_tcn")
     results = {"baseline_reference_from_repo": baseline, "models": {}}
     rows, curves = [], {}
     for m in MODELS:

@@ -130,3 +130,24 @@ def td_auc(t, e, risk, horizons=(7, 14, 30)):
         m = case | ctrl
         out[str(h)] = float(roc_auc_score(case[m], risk[m])) if case.sum() and ctrl.sum() else None
     return out
+
+
+# ---------------------------------------------------------------------------
+# CLEAN RUN (2026-10-26): ensemble ranks are taken against the VALIDATION score
+# distribution only. Before, each split was ranked within itself
+# (df[c].rank() / df.height), so the test scores were transformed with a
+# mapping fitted on the test set's own (unlabelled) score distribution.
+# ---------------------------------------------------------------------------
+def val_rank(ref, x):
+    """Share of finite validation scores <= x. NaN/None stays NaN."""
+    ref = np.sort(np.asarray(ref, dtype=float)); ref = ref[np.isfinite(ref)]
+    x = np.asarray(x, dtype=float)
+    out = np.searchsorted(ref, np.where(np.isfinite(x), x, 0.0), side="right") / max(1, len(ref))
+    return np.where(np.isfinite(x), out, np.nan)
+
+
+def rank_ens(df, val, a, b, name):
+    """Average of the val-referenced ranks of columns a and b (val = reference frame)."""
+    ra = val_rank(val[a].to_numpy(), df[a].to_numpy())
+    rb = val_rank(val[b].to_numpy(), df[b].to_numpy())
+    return df.with_columns(pl.Series(name, (ra + rb) / 2.0).fill_nan(None))

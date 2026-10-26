@@ -115,7 +115,11 @@ def _lgb_params(**kw):
 def _bin(d):
     t, e = d["t"].to_numpy(), d["event"].to_numpy()
     y = np.digitize(t, BINS, right=True)          # 0..3
-    known = (e == 1) | (t > BINS[-1])             # drop rows censored before 30 days
+    # known: failed, or observed (event-free) for at least 30 days. t == 30 with
+    # event 0 means no failure on days 0..30, i.e. label30 = 0 (class 3). Before the
+    # leak fix this was `t > 30`; with targets censored at 2026-04-15 every train row
+    # dated 2026-03-16 has t == 30, and `>` would have silently dropped that day.
+    known = (e == 1) | (t >= BINS[-1])
     return np.where(e == 1, y, 3), known
 
 

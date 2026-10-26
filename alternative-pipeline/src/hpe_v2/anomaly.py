@@ -14,7 +14,13 @@ def _x(df):
     return np.nan_to_num(np.log1p(np.clip(df.select(IF_COLS).to_numpy().astype(np.float32), 0, None)))
 
 
-def fit_score(cfg, load):
+def fit_score(cfg, load, families=None):
+    """families: optional drive_id->family frame that replaces the feature
+    parquet's family column (clean run: features.train_families)."""
+    if families is not None:
+        _load = load
+        def load(cfg, split):
+            return _load(cfg, split).drop("family").join(families, on="drive_id", how="left")
     paths = {s: cfg.p(f"anomaly_{s}.parquet") for s in ("train", "val", "test")}
     if all(os.path.exists(p) for p in paths.values()):
         return cfg.p("anomaly_{split}.parquet")
