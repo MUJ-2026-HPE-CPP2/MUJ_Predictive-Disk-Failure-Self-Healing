@@ -140,6 +140,7 @@ class PredictionOutput(BaseModel):
     model_version: str
     horizon_days: int
     p_fail: float = Field(ge=0.0, le=1.0)
+    calibrated_p_fail: float | None = Field(default=None, ge=0.0, le=1.0)
     feature_confidence: FeatureConfidence
     top_contributing_features: list[str] = Field(default_factory=list)
 

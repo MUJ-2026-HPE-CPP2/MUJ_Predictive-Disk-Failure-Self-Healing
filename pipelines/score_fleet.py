@@ -1,12 +1,9 @@
+
 """Entry point for `make score-fleet`.
 
 Runs the latest MLflow-trained model against each drive's most recent
-gold-feature row and produces typed, audit-ready `PredictionOutput`
-records (plus an `ActionProposal` for any drive the action-tier policy
-flags above MONITOR). `data_contracts.schemas.PredictionOutput`/
-`ActionProposal` were previously declared but never used anywhere in real
-code - see `src/models/serving.py` for why this offline batch-scoring
-report, not the live MAPE-K agent loop, is where they genuinely apply.
+gold-feature row and produces typed, audit-ready PredictionOutput records
+plus ActionProposal records for drives flagged above MONITOR.
 """
 
 from __future__ import annotations
@@ -20,6 +17,7 @@ import yaml
 
 import mlflow
 from src.logging_config import configure_logging, get_logger
+from src.models.calibration import IsotonicCalibrator
 from src.models.features import select_feature_columns
 from src.models.serving import (
     join_feature_maturity,
@@ -36,11 +34,9 @@ from src.resource_limits import apply_memory_limit_from_config
 
 DATA_CONFIG_PATH = Path("configs/data.yaml")
 MODEL_CONFIG_PATH = Path("configs/model.yaml")
-
-#: Fallback when `resource_limits.training_join_chunk_rows` is absent from
-#: configs/data.yaml.
-DEFAULT_JOIN_CHUNK_ROWS = 2_000_000
 AGENT_CONFIG_PATH = Path("configs/agent.yaml")
+
+DEFAULT_JOIN_CHUNK_ROWS = 2_000_000
 
 logger = get_logger(__name__)
 
@@ -48,49 +44,89 @@ logger = get_logger(__name__)
 def main() -> None:
     configure_logging()
     apply_memory_limit_from_config()
+
     data_config = yaml.safe_load(DATA_CONFIG_PATH.read_text())
     model_config = yaml.safe_load(MODEL_CONFIG_PATH.read_text())
     agent_config = yaml.safe_load(AGENT_CONFIG_PATH.read_text())
 
     gold_dir = Path(data_config["gold_dir"])
     silver_dir = Path(data_config["silver_dir"])
+
     features_path = gold_dir / "features" / "part.parquet"
     metadata_path = silver_dir / "drive_metadata" / "part.parquet"
-    if not features_path.exists():
-        raise FileNotFoundError(f"{features_path} not found; run `make build-features` first.")
-    if not metadata_path.exists():
-        raise FileNotFoundError(f"{metadata_path} not found; run `make build-silver` first.")
 
-    # Scanned, not read: only one row per drive survives (~341k of ~10.5M
-    # for one month of real data), so reading all ~196 columns x every
-    # drive-day first would materialize ~10GB to throw almost all of it
-    # away. See src/models/serving.py::latest_row_per_drive.
+    if not features_path.exists():
+        raise FileNotFoundError(
+            f"{features_path} not found; run `make build-features` first."
+        )
+
+    if not metadata_path.exists():
+        raise FileNotFoundError(
+            f"{metadata_path} not found; run `make build-silver` first."
+        )
+
     latest_features = latest_row_per_drive(
         pl.scan_parquet(features_path),
         chunk_rows=data_config.get("resource_limits", {}).get(
-            "training_join_chunk_rows", DEFAULT_JOIN_CHUNK_ROWS
+            "training_join_chunk_rows",
+            DEFAULT_JOIN_CHUNK_ROWS,
         ),
     )
-    latest_features = join_feature_maturity(latest_features, pl.read_parquet(metadata_path))
 
-    mlflow.set_tracking_uri(model_config["mlflow"]["tracking_uri"])
-    experiment_name = model_config["mlflow"]["experiment_name"]
-    horizon_days = model_config["primary_horizon_days"]
-    # Only runs trained for the configured horizon: a trial run with
-    # `make train TRAIN_ARGS="--horizon-days 30"` must not silently become the
-    # model behind 14-day predictions.
-    run_id = latest_run_id_for_horizon(experiment_name, horizon_days)
-
-    model_type = model_config["model"].get("type", "lightgbm")
-    model = (
-        mlflow.xgboost.load_model(f"runs:/{run_id}/model")
-        if model_type == "xgboost"
-        else mlflow.lightgbm.load_model(f"runs:/{run_id}/model")
+    latest_features = join_feature_maturity(
+        latest_features,
+        pl.read_parquet(metadata_path),
     )
 
-    # A run trained with a second stage is scored with it: its thresholds
-    # below were tuned on the combined score.
-    two_stage_model = load_two_stage(run_id, model) if model_type == "lightgbm" else None
+    mlflow.set_tracking_uri(model_config["mlflow"]["tracking_uri"])
+
+    experiment_name = model_config["mlflow"]["experiment_name"]
+    horizon_days = model_config["primary_horizon_days"]
+
+    # Select a model run trained for the configured prediction horizon.
+    run_id = latest_run_id_for_horizon(experiment_name, horizon_days)
+
+    # Load the calibrator saved with this exact model run.
+    # If unavailable, retain raw scores and continue scoring.
+    calibrator = None
+
+    try:
+        frozen_spec = mlflow.artifacts.load_dict(
+            f"runs:/{run_id}/frozen_spec.json"
+        )
+
+        calibration_data = frozen_spec.get("calibrator")
+
+        if calibration_data:
+            calibrator = IsotonicCalibrator.from_dict(calibration_data)
+            logger.info("calibrator_loaded", run_id=run_id)
+        else:
+            logger.warning(
+                "calibrator_missing_using_raw_scores",
+                run_id=run_id,
+            )
+
+    except Exception as exc:
+        logger.warning(
+            "calibrator_unavailable_using_raw_scores",
+            run_id=run_id,
+            error=str(exc),
+        )
+
+    model_type = model_config["model"].get("type", "lightgbm")
+
+    if model_type == "xgboost":
+        model = mlflow.xgboost.load_model(f"runs:/{run_id}/model")
+    else:
+        model = mlflow.lightgbm.load_model(f"runs:/{run_id}/model")
+
+    # Load the second-stage model when applicable.
+    two_stage_model = (
+        load_two_stage(run_id, model)
+        if model_type == "lightgbm"
+        else None
+    )
+
     if two_stage_model is not None:
         model = two_stage_model
         logger.info(
@@ -99,13 +135,16 @@ def main() -> None:
             candidate_threshold=two_stage_model.candidate_threshold,
         )
 
-    # Per-tier thresholds tied to drive-level precision, recorded by `make
-    # train` with the model. Shared with the live agent loop so the two paths
-    # cannot drift apart (src/models/trained_thresholds.py).
-    action_thresholds = action_thresholds_for_run(run_id, agent_config["action_thresholds"])
+    # Use the shared action-threshold logic so batch scoring and the
+    # live agent loop use consistent thresholds.
+    action_thresholds = action_thresholds_for_run(
+        run_id,
+        agent_config["action_thresholds"],
+    )
 
     feature_columns = select_feature_columns(latest_features)
     as_of = dt.datetime.now(dt.UTC)
+
     predictions = score_latest_drive_day(
         latest_features,
         model,
@@ -114,23 +153,33 @@ def main() -> None:
         model_version=str(model_config["version"]),
         horizon_days=horizon_days,
         as_of=as_of,
+        calibrator=calibrator,
     )
+
     proposals = propose_actions(
         predictions,
         action_thresholds=action_thresholds,
-        min_confidence_for_destructive_action=agent_config["feature_confidence"][
-            "min_confidence_for_destructive_action"
-        ],
+        min_confidence_for_destructive_action=agent_config[
+            "feature_confidence"
+        ]["min_confidence_for_destructive_action"],
     )
 
     out_dir = Path(data_config["audit_dir"]) / "predictions"
     out_dir.mkdir(parents=True, exist_ok=True)
+
     out_path = out_dir / f"{as_of.date().isoformat()}.json"
+
     out_path.write_text(
         json.dumps(
             {
-                "predictions": [p.model_dump() for p in predictions],
-                "action_proposals": [p.model_dump() for p in proposals],
+                "predictions": [
+                    prediction.model_dump()
+                    for prediction in predictions
+                ],
+                "action_proposals": [
+                    proposal.model_dump()
+                    for proposal in proposals
+                ],
             },
             indent=2,
             default=str,
