@@ -83,6 +83,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "hysteresis and cooldown state. Pass a path to override.",
     )
     parser.add_argument(
+        "--scores-path",
+        type=Path,
+        default=None,
+        help="Act on precomputed scores (merged approach: <scratch>/merged/"
+        "merged_scores_h30.parquet from `make train-merged`) instead of an MLflow "
+        "model. The column and action tiers come from agent_thresholds_h30.json beside it.",
+    )
+    parser.add_argument(
         "--thread-id",
         default=None,
         help="Resume a specific LangGraph thread. Default: a fresh one per "
@@ -154,6 +162,7 @@ def main(argv: list[str] | None = None) -> None:
         end_date=_date(args.end_date),
         run_id=args.run_id,
         max_candidates=args.max_candidates,
+        scores_path=args.scores_path,
     )
 
     decisions: list[dict] = []
