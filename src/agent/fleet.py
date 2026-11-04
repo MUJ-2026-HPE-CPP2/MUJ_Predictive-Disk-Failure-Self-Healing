@@ -67,9 +67,11 @@ DATA_CONFIG_PATH = Path("configs/data.yaml")
 MODEL_CONFIG_PATH = Path("configs/model.yaml")
 AGENT_CONFIG_PATH = Path("configs/agent.yaml")
 
-#: How many drives reach checkpointed state. Only the highest-scoring one is
-#: ever acted on, so this bounds the checkpoint rather than the decision.
-DEFAULT_MAX_CANDIDATES = 100
+#: How many above-threshold drives the replay pool holds. Each cycle decides
+#: one drive, so drives past this cap are never decided at all. 100 truncated
+#: 2,274 of 2,374 above-threshold test drives on the full run; 5000 holds them
+#: all. Override with `--max-candidates`.
+DEFAULT_MAX_CANDIDATES = 5000
 #: Left-side rows per slice of the snapshot join. Smaller than the training
 #: join's 2,000,000 because each slice is read at full width: 500k x 246
 #: float64 is under 1 GB, where 2M would be 3.9 GB for an output that is one

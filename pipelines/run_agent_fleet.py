@@ -69,7 +69,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--start-date", default=None, metavar="YYYY-MM-DD")
     parser.add_argument("--end-date", default=None, metavar="YYYY-MM-DD")
     parser.add_argument("--run-id", default=None, help="MLflow run; default: latest for horizon")
-    parser.add_argument("--cycles", type=int, default=1)
+    parser.add_argument(
+        "--cycles",
+        type=int,
+        default=1,
+        help="Agent cycles; each decides ONE drive. 0 = run until the candidate "
+        "pool is exhausted (bounded by candidates x max selections per drive).",
+    )
     parser.add_argument("--max-candidates", type=int, default=DEFAULT_MAX_CANDIDATES)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument(
@@ -197,7 +203,11 @@ def main(argv: list[str] | None = None) -> None:
             plan_kwargs=fleet.plan_kwargs,
         ) as app,
     ):
-        for cycle in range(args.cycles):
+        # --cycles 0: until the pool empties. Every cycle either removes a
+        # drive or counts a selection toward its max_selections, so this
+        # bound is never reached before the pool is exhausted.
+        n_cycles = args.cycles or len(fleet.candidates) * max_selections
+        for cycle in range(n_cycles):
             result = app.invoke({"drive_risk_state": risk_state}, config=config)
             proposal = result.get("proposed_action")
             if proposal is None:
