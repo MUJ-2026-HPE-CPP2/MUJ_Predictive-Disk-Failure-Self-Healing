@@ -40,6 +40,7 @@ import argparse
 import datetime as dt
 import json
 import tempfile
+import time
 import uuid
 from collections import Counter
 from pathlib import Path
@@ -77,6 +78,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "pool is exhausted (bounded by candidates x max selections per drive).",
     )
     parser.add_argument("--max-candidates", type=int, default=DEFAULT_MAX_CANDIDATES)
+    parser.add_argument(
+        "--progress-every",
+        type=int,
+        default=500,
+        metavar="N",
+        help="Log progress every N cycles (0 = off).",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument(
         "--checkpoint-path",
@@ -207,6 +215,8 @@ def main(argv: list[str] | None = None) -> None:
         # drive or counts a selection toward its max_selections, so this
         # bound is never reached before the pool is exhausted.
         n_cycles = args.cycles or len(fleet.candidates) * max_selections
+        started = time.monotonic()
+        decided: set[str] = set()
         for cycle in range(n_cycles):
             result = app.invoke({"drive_risk_state": risk_state}, config=config)
             proposal = result.get("proposed_action")
@@ -226,11 +236,26 @@ def main(argv: list[str] | None = None) -> None:
                     "human_review_required": result["human_review_required"],
                 }
             )
+            decided.add(proposal["drive_id"])
             reason = advance_pool(
                 fleet.candidates, proposal, selections, max_selections=max_selections
             )
             if reason is not None:
                 removed[proposal["drive_id"]] = reason
+            if args.progress_every and (cycle + 1) % args.progress_every == 0:
+                elapsed = time.monotonic() - started
+                per_drive = elapsed / len(decided)
+                remaining = len(fleet.candidates)
+                logger.info(
+                    "agent_fleet_progress",
+                    cycle=cycle + 1,
+                    elapsed_s=round(elapsed, 1),
+                    drives_decided=len(decided),
+                    pool_remaining=remaining,
+                    sec_per_decided_drive=round(per_drive, 3),
+                    projected_remaining_s=round(remaining * per_drive, 1),
+                    projected_total_s=round(elapsed + remaining * per_drive, 1),
+                )
             # Prune to drives still in the pool: a drive that has left can
             # never be selected again, so its counters are dead weight that
             # every subsequent checkpoint would carry.
