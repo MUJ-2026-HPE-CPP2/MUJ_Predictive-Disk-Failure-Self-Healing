@@ -65,6 +65,7 @@ packages = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["notebooks/kaggle_runs"]  # raw executed Kaggle notebooks, kept as run records
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
