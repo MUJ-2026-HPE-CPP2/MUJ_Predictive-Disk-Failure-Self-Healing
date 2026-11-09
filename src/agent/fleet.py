@@ -555,7 +555,10 @@ def build_fleet_dependencies(
         validator=validate,
         action_ledger=action_ledger or InMemoryActionLedger(),
         knowledge=knowledge,
-        topology_provider=topology_provider,
+        # This historical fleet snapshot is cached at construction time. It
+        # cannot serve as fresh approval-time evidence; without a live source,
+        # fail closed rather than reusing stale topology.
+        topology_provider=topology_provider or (lambda _drive_id: None),
     )
     return FleetAgent(
         dependencies=dependencies,
