@@ -2013,9 +2013,12 @@ Safety-critical defaults:
   or replication-group source. `src/agent/fleet.py::build_fleet_dependencies`
   therefore accepts optional `topology_by_drive` snapshot metadata and a
   fresh `topology_provider` callback for a real authoritative source. The
-  repository does not currently ship such a source, so its default historical
-  fleet and demo proposals remain review-gated for DRAIN/MIGRATE. SMART
-  telemetry alone must never be used to infer replica placement.
+  historical-fleet builder does not reuse its construction-time cached
+  snapshot as approval-time evidence: without a live provider, an approved
+  destructive action remains blocked during revalidation. The repository
+  does not currently ship such a source, so its default historical fleet and
+  demo proposals remain review-gated for DRAIN/MIGRATE. SMART telemetry alone
+  must never be used to infer replica placement.
 
 Operational hardening still needed for production:
 
