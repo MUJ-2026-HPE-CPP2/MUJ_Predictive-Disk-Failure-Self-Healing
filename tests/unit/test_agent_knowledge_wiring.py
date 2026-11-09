@@ -166,7 +166,11 @@ def test_candidates_carry_context_columns_only_when_asked():
         "feature_confidence",
         "feature_maturity",
         "stale_telemetry",
+        "is_last_healthy_node_in_domain",
+        "quorum_ok_after_action",
     }
+    assert plain["is_last_healthy_node_in_domain"] is None
+    assert plain["quorum_ok_after_action"] is None
     (rich,), _ = to_candidate_drives(
         scored,
         action_thresholds=THRESHOLDS,
