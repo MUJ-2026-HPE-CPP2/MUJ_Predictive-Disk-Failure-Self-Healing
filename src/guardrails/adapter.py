@@ -25,6 +25,11 @@ REQUIRED_PROPOSAL_KEYS = (
 )
 
 
+def _topology_bool_or_unknown(value: Any) -> bool | None:
+    """Accept native Python booleans only; malformed values stay unknown."""
+    return value if isinstance(value, bool) else None
+
+
 def build_guardrail_evaluator(
     *,
     engine: GuardrailEngine | None = None,
@@ -81,8 +86,12 @@ def build_guardrail_evaluator(
             feature_confidence=proposal["feature_confidence"],
             feature_maturity=FeatureMaturity(proposal["feature_maturity"]),
             stale_telemetry=proposal["stale_telemetry"],
-            is_last_healthy_node_in_domain=proposal.get("is_last_healthy_node_in_domain", False),
-            quorum_ok_after_action=proposal.get("quorum_ok_after_action", True),
+            is_last_healthy_node_in_domain=_topology_bool_or_unknown(
+                proposal.get("is_last_healthy_node_in_domain")
+            ),
+            quorum_ok_after_action=_topology_bool_or_unknown(
+                proposal.get("quorum_ok_after_action")
+            ),
             concurrent_drains=resolved_operational_state.concurrent_drains(),
             high_io_period=proposal.get("high_io_period", False),
             maintenance_window_active=proposal.get("maintenance_window_active", False),

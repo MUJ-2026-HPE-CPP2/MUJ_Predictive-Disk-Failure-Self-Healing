@@ -27,6 +27,11 @@ rules:
     severity: hard
     description: Block destructive action if telemetry is stale.
 
+  - id: HARD_TOPOLOGY_UNKNOWN
+    type: hard_pre_action
+    severity: hard
+    description: Block drain or migration when failure-domain or replication-quorum topology is missing, invalid, or incomplete.
+
   - id: HARD_NO_LAST_NODE
     type: hard_pre_action
     severity: hard

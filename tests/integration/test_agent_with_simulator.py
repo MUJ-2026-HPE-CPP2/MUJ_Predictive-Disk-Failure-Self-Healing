@@ -48,6 +48,10 @@ def _predictor_from_snapshot(snapshot: dict) -> dict:
                 "feature_confidence": 0.95,
                 "feature_maturity": FeatureMaturity.MATURE,
                 "stale_telemetry": d["stale_telemetry"],
+                "is_last_healthy_node_in_domain": d[
+                    "is_last_healthy_node_in_domain"
+                ],
+                "quorum_ok_after_action": d["quorum_ok_after_action"],
             }
         )
     return {"drives": drives}
@@ -57,24 +61,11 @@ def test_agent_drains_high_risk_drive_via_simulator_end_to_end():
     fleet = _build_fleet()
 
     def fleet_state_provider():
-        snapshot = fleet.snapshot()
-        for d in snapshot["drives"]:
-            d["is_last_healthy_node_in_domain"] = fleet.is_last_healthy_node_in_domain(
-                d["drive_id"]
-            )
-            d["quorum_ok_after_action"] = fleet.quorum_ok_after_drain(d["drive_id"])
-        return snapshot
+        return fleet.snapshot()
 
     def predictor(snapshot):
-        result = _predictor_from_snapshot(snapshot)
-        # carry the fleet-topology fields through to the proposal
-        by_id = {d["drive_id"]: d for d in snapshot["drives"]}
-        for drive in result["drives"]:
-            drive["is_last_healthy_node_in_domain"] = by_id[drive["drive_id"]][
-                "is_last_healthy_node_in_domain"
-            ]
-            drive["quorum_ok_after_action"] = by_id[drive["drive_id"]]["quorum_ok_after_action"]
-        return result
+        # Simulator snapshots are the authoritative topology source for this test.
+        return _predictor_from_snapshot(snapshot)
 
     deps = AgentDependencies(
         fleet_state_provider=fleet_state_provider,

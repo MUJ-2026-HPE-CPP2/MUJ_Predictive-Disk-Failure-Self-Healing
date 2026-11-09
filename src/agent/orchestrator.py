@@ -149,6 +149,9 @@ class AgentOrchestrator:
                     "human_review_required": result.get("human_review_required", False),
                     "human_decision": result.get("human_decision"),
                     "override_reason_code": result.get("human_review_reason_code"),
+                    "human_execution_blocked": result.get("human_execution_blocked", False),
+                    "human_execution_block_reason": result.get("human_execution_block_reason"),
+                    "human_review_topology": result.get("human_review_topology"),
                     "execution_result": result.get("execution_result"),
                     "validation_result": result.get("validation_result"),
                     "trust_score_provisional": trust_score.trust_score_provisional,
@@ -162,7 +165,11 @@ class AgentOrchestrator:
                 }
             )
         return {
-            "status": "completed",
+            "status": (
+                "blocked_topology_unknown"
+                if result.get("human_execution_blocked")
+                else "completed"
+            ),
             "result": result,
             "state": result,
             "cycle_duration_seconds": cycle_duration_seconds,

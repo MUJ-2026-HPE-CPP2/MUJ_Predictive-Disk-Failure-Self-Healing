@@ -12,6 +12,8 @@ HIGH_RISK_DRIVE = {
     "feature_confidence": 0.95,
     "feature_maturity": FeatureMaturity.MATURE,
     "stale_telemetry": False,
+    "is_last_healthy_node_in_domain": False,
+    "quorum_ok_after_action": True,
 }
 
 
@@ -137,7 +139,11 @@ def test_real_guardrail_engine_blocks_last_healthy_node_drain():
     action_tiers already allows a high-confidence drain, but the guardrail
     engine must still veto draining the last healthy node in its domain."""
     call_log: list[str] = []
-    last_node_drive = {**HIGH_RISK_DRIVE, "is_last_healthy_node_in_domain": True}
+    last_node_drive = {
+        **HIGH_RISK_DRIVE,
+        "is_last_healthy_node_in_domain": True,
+        "quorum_ok_after_action": True,
+    }
 
     def fleet_state_provider():
         return {"fleet_snapshot_id": "snap-4", "drives": [last_node_drive]}
@@ -163,12 +169,141 @@ def test_real_guardrail_engine_blocks_last_healthy_node_drain():
     assert "__interrupt__" in result
 
 
+def test_real_guardrail_engine_routes_unknown_topology_to_human_review():
+    call_log: list[str] = []
+    unknown_topology_drive = {
+        **HIGH_RISK_DRIVE,
+        "is_last_healthy_node_in_domain": None,
+        "quorum_ok_after_action": None,
+    }
+
+    deps = AgentDependencies(
+        fleet_state_provider=lambda: {
+            "fleet_snapshot_id": "snap-unknown-topology",
+            "drives": [unknown_topology_drive],
+        },
+        predictor=lambda snap: {"drives": snap["drives"]},
+        guardrail_evaluator=build_guardrail_evaluator(),
+        executor=_make_executor(call_log),
+        validator=_validator,
+    )
+
+    with compiled_agent(deps, plan_kwargs=IMMEDIATE_ESCALATION_PLAN_KWARGS) as app:
+        result = app.invoke(
+            {}, config={"configurable": {"thread_id": "fleet-unknown-topology"}}
+        )
+
+    assert result["guardrail_result"]["passed"] is False
+    assert any(
+        violation["rule_id"] == "HARD_TOPOLOGY_UNKNOWN"
+        for violation in result["guardrail_result"]["violations"]
+    )
+    assert result["human_review_required"] is True
+    assert result.get("execution_result") is None
+    assert call_log == []
+
+
+def test_human_approval_does_not_execute_when_topology_remains_unknown():
+    call_log: list[str] = []
+    unknown_drive = {
+        **HIGH_RISK_DRIVE,
+        "is_last_healthy_node_in_domain": None,
+        "quorum_ok_after_action": None,
+    }
+    deps = AgentDependencies(
+        fleet_state_provider=lambda: {
+            "fleet_snapshot_id": "snap-unknown-on-approval",
+            "drives": [unknown_drive],
+        },
+        predictor=lambda snap: {"drives": snap["drives"]},
+        guardrail_evaluator=build_guardrail_evaluator(),
+        executor=_make_executor(call_log),
+        validator=_validator,
+    )
+    config = {"configurable": {"thread_id": "fleet-approve-unknown-topology"}}
+
+    with compiled_agent(deps, plan_kwargs=IMMEDIATE_ESCALATION_PLAN_KWARGS) as app:
+        first = app.invoke({}, config=config)
+        assert "__interrupt__" in first
+        second = app.invoke(
+            Command(
+                resume={
+                    "approved": True,
+                    "operator_id": "op-unknown",
+                    "reason_code": "MANUAL_REVIEW",
+                }
+            ),
+            config=config,
+        )
+
+    assert second["human_decision"] == "approved"
+    assert second["human_execution_blocked"] is True
+    assert second["human_execution_block_reason"] == "TOPOLOGY_UNKNOWN_AT_APPROVAL"
+    assert second["human_review_topology"]["topology_known"] is False
+    assert second.get("execution_result") is None
+    assert call_log == []
+
+
+def test_approval_uses_fresh_topology_provider_not_cached_snapshot():
+    call_log: list[str] = []
+    drive_with_known_block = {
+        **HIGH_RISK_DRIVE,
+        "is_last_healthy_node_in_domain": True,
+        "quorum_ok_after_action": True,
+    }
+    topology_calls: list[str] = []
+    deps = AgentDependencies(
+        fleet_state_provider=lambda: {
+            "fleet_snapshot_id": "cached-snapshot",
+            "drives": [drive_with_known_block],
+        },
+        topology_provider=lambda drive_id: (
+            topology_calls.append(drive_id)
+            or {
+                "fleet_snapshot_id": "fresh-snapshot",
+                "is_last_healthy_node_in_domain": None,
+                "quorum_ok_after_action": None,
+            }
+        ),
+        predictor=lambda snap: {"drives": snap["drives"]},
+        guardrail_evaluator=build_guardrail_evaluator(),
+        executor=_make_executor(call_log),
+        validator=_validator,
+    )
+    config = {"configurable": {"thread_id": "fresh-topology-recheck"}}
+
+    with compiled_agent(deps, plan_kwargs=IMMEDIATE_ESCALATION_PLAN_KWARGS) as app:
+        first = app.invoke({}, config=config)
+        assert "__interrupt__" in first
+        second = app.invoke(
+            Command(
+                resume={
+                    "approved": True,
+                    "operator_id": "op-fresh",
+                    "reason_code": "MANUAL_REVIEW",
+                }
+            ),
+            config=config,
+        )
+
+    assert topology_calls == ["D-1"]
+    assert second["human_review_topology"]["source"] == "topology_provider"
+    assert second["human_review_topology"]["fleet_snapshot_id"] == "fresh-snapshot"
+    assert second["human_execution_blocked"] is True
+    assert second.get("execution_result") is None
+    assert call_log == []
+
+
 def test_human_review_approval_resumes_and_executes_the_action():
     """The core Phase 10 exit criterion: approve/reject must actually
     resume the LangGraph workflow, not dead-end at a terminal node."""
 
     call_log: list[str] = []
-    last_node_drive = {**HIGH_RISK_DRIVE, "is_last_healthy_node_in_domain": True}
+    last_node_drive = {
+        **HIGH_RISK_DRIVE,
+        "is_last_healthy_node_in_domain": True,
+        "quorum_ok_after_action": True,
+    }
 
     def fleet_state_provider():
         return {"fleet_snapshot_id": "snap-5", "drives": [last_node_drive]}

@@ -2,8 +2,9 @@
 
 Runs one MAPE-K cycle against a hardcoded in-memory fleet snapshot with the
 real Phase 7 guardrail engine, so the agent core can be exercised before the
-real fleet simulator (Phase 8) exists (fleet-topology context like quorum
-and last-node status defaults to safe assumptions until then).
+real fleet simulator (Phase 8) exists. Because the demo has no authoritative
+placement or replication metadata, topology is marked unknown and destructive
+actions are routed to human review rather than assuming they are safe.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ DEMO_DRIVES = [
         "feature_confidence": 0.91,
         "feature_maturity": FeatureMaturity.MATURE,
         "stale_telemetry": False,
+        "is_last_healthy_node_in_domain": None,
+        "quorum_ok_after_action": None,
     },
     {
         "drive_id": "D-2001",
@@ -33,6 +36,8 @@ DEMO_DRIVES = [
         "feature_confidence": 0.80,
         "feature_maturity": FeatureMaturity.MATURE,
         "stale_telemetry": False,
+        "is_last_healthy_node_in_domain": None,
+        "quorum_ok_after_action": None,
     },
 ]
 
@@ -111,11 +116,13 @@ def main() -> None:
 
     logger.info(
         "demo_cycle_completed",
-        proposed_action=result["proposed_action"],
-        guardrail_result=result["guardrail_result"],
-        execution_result=result["execution_result"],
-        validation_result=result["validation_result"],
-        decision_record_id=result["decision_record_id"],
+        proposed_action=result.get("proposed_action"),
+        guardrail_result=result.get("guardrail_result"),
+        execution_result=result.get("execution_result"),
+        validation_result=result.get("validation_result"),
+        decision_record_id=result.get("decision_record_id"),
+        human_review_required=result.get("human_review_required", False),
+        awaiting_human_review="__interrupt__" in result,
     )
 
 

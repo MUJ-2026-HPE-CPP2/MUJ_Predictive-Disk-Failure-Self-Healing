@@ -21,10 +21,10 @@ class RuleContext:
     feature_maturity: FeatureMaturity
     stale_telemetry: bool
 
-    # Fleet/operational state (Phase 8's simulator supplies real values;
-    # sensible conservative defaults are used until then).
-    is_last_healthy_node_in_domain: bool = False
-    quorum_ok_after_action: bool = True
+    # Fleet topology is tri-state: None means the source did not provide a
+    # trustworthy answer. Destructive actions must not treat unknown as safe.
+    is_last_healthy_node_in_domain: bool | None = None
+    quorum_ok_after_action: bool | None = None
     concurrent_drains: int = 0
     high_io_period: bool = False
     maintenance_window_active: bool = False

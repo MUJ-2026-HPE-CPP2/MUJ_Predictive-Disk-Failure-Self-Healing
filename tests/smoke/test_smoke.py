@@ -41,16 +41,18 @@ def _isolated_demo_deps():
     return build_demo_dependencies(action_ledger=InMemoryActionLedger())
 
 
-def test_agent_demo_wiring_completes_one_cycle_end_to_end():
-    """The exact dependency wiring `make agent-demo` and the API's default
-    lifespan use, run through one real MAPE-K cycle."""
+def test_agent_demo_wiring_routes_unknown_topology_to_review():
+    """The shipped demo has no placement metadata, so a high-risk destructive
+    proposal must pause for human review instead of assuming topology is safe."""
     deps = _isolated_demo_deps()
     with compiled_agent(deps, plan_kwargs=IMMEDIATE_ESCALATION_PLAN_KWARGS) as agent_app:
         result = agent_app.invoke({}, config={"configurable": {"thread_id": "smoke"}})
 
-    assert result["decision_record_id"]
     assert result["proposed_action"] is not None
     assert result["guardrail_result"] is not None
+    assert result["human_review_required"] is True
+    assert "__interrupt__" in result
+    assert result.get("execution_result") is None
 
 
 @pytest.fixture

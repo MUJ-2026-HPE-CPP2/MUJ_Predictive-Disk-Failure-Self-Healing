@@ -1721,8 +1721,11 @@ partition-by-drive_id/time-ordered pattern), wire it into
 **Swap in a real fleet + model**: write a `fleet_state_provider` returning
 `{"fleet_snapshot_id": ..., "drives": [...]}` and a `predictor` returning
 `{"drives": [{"drive_id", "p_fail", "feature_confidence", "feature_maturity",
-"stale_telemetry", ...}]}` matching the shape `src/agent/demo.py` produces,
-then build an `AgentDependencies` with real `executor`/`validator` (calling
+"stale_telemetry", ...}]}` matching the shape `src/agent/demo.py` produces.
+For destructive actions, also inject an authoritative
+`topology_provider(drive_id)` that returns native boolean values for failure
+domain and post-action quorum checks; do not derive these from SMART features.
+Then build an `AgentDependencies` with real `executor`/`validator` (calling
 your real fleet's cordon/migrate/drain APIs, returning the same shape as
 `src/simulator/actions.py::apply_action`). Use `SqliteActionLedger`.
 
@@ -1987,18 +1990,32 @@ Safety-critical defaults:
   produce a gold table where NO drive-day can ever clear it, as a standing
   check against a third bug of this shape. Full account:
   `docs/adr/0002-attribute-selection-and-vendor-aware-confidence.md`.
-- **`RuleContext`'s fleet-topology fields default to the *permissive* side
-  when not wired**, not the conservative one:
-  `is_last_healthy_node_in_domain` defaults to `False` (so `HARD_NO_LAST_NODE`
-  can never fire) and `quorum_ok_after_action` defaults to `True` (so
-  `HARD_QUORUM` can never fire) - see `src/agent/nodes.py`'s `plan()` and
-  `src/guardrails/adapter.py`'s `evaluate()`. `src/agent/demo.py`'s fixture
-  never populates either field, so **both of the two hardest safety
-  guardrails are silently disabled** in the default demo/API wiring today,
-  with no warning or log line. Any real deployment MUST wire real
-  fleet-topology data (e.g. from `FleetSimulator.is_last_healthy_node_in_domain`/
-  `quorum_ok_after_drain`, §8) into every drive dict the `predictor` returns
-  before enabling DRAIN in anything but a demo.
+- **Fleet topology is tri-state and fail-closed for DRAIN and MIGRATE.** The simulator
+  includes `is_last_healthy_node_in_domain` and
+  `quorum_ok_after_action` in every snapshot. Missing or inconsistent node,
+  failure-domain, or replica membership produces `None`; empty nodes count
+  as unhealthy (`False`). The guardrail adapter accepts only native Python
+  booleans, treating NumPy booleans, integers, and other malformed values as
+  unknown. `HARD_TOPOLOGY_UNKNOWN` blocks both destructive tiers when either
+  topology fact is unknown; known DRAIN violations still pass through the
+  existing last-node and quorum checks.
+
+  Human approval does not waive an unknown topology fact. Immediately before
+  an approved DRAIN or MIGRATE resumes, the graph calls
+  `AgentDependencies.topology_provider(drive_id)` when one is configured.
+  Otherwise, simulator/test flows re-read their fleet snapshot. If either
+  result is missing or invalid, execution is blocked and the approval-time
+  topology snapshot and block reason are written to the decision audit. Known
+  hard violations may still be explicitly overridden under the existing
+  operator-override policy, and remain marked as hard violations in the audit.
+
+  The historical Backblaze/SMART feature pipeline has no node, failure-domain,
+  or replication-group source. `src/agent/fleet.py::build_fleet_dependencies`
+  therefore accepts optional `topology_by_drive` snapshot metadata and a
+  fresh `topology_provider` callback for a real authoritative source. The
+  repository does not currently ship such a source, so its default historical
+  fleet and demo proposals remain review-gated for DRAIN/MIGRATE. SMART
+  telemetry alone must never be used to infer replica placement.
 
 Operational hardening still needed for production:
 

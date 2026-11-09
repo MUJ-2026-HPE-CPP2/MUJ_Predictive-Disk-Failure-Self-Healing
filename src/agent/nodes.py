@@ -9,7 +9,6 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import uuid
-from collections.abc import Callable
 from typing import Any
 
 from langgraph.types import interrupt
@@ -21,13 +20,6 @@ from src.agent.hysteresis import apply_hysteresis, is_in_cooldown, record_action
 from src.agent.state import AgentState
 from src.config import AgentSettings
 from src.models.action_tiers import determine_action_tier
-
-#: A knowledge rule (docs/agent_knowledge_base.md section 7): the proposed tier, the
-#: drive's knowledge context (None without history), the rule's parameters and the action
-#: thresholds in, the adjusted tier out. Applied between the tier decision and hysteresis.
-KnowledgeRule = Callable[
-    [ActionTier, dict[str, Any] | None, dict[str, Any], dict[str, float]], ActionTier
-]
 
 
 def make_monitor_node(deps: AgentDependencies):
@@ -78,8 +70,6 @@ def make_plan_node(
     cooldown_seconds: int | None = None,
     control_fraction: float | None = None,
     control_salt: str | None = None,
-    knowledge_rule: KnowledgeRule | None = None,
-    knowledge_rule_params: dict[str, Any] | None = None,
 ):
     """Thresholds default to configs/agent.yaml (via AgentSettings.load()),
     resolved lazily so tests/demos can still override them explicitly. The
@@ -129,16 +119,6 @@ def make_plan_node(
             min_confidence_for_destructive_action=resolved_min_confidence,
         )
 
-        # Knowledge rule (docs/agent_knowledge_base.md section 7): may move the tier using
-        # what the knowledge base knew about this drive, before hysteresis, cooldown and
-        # the control arm see it. None unless a rule passed the pre-registered screen
-        # (configs/agent.yaml knowledge.rule); a drive with no history is never changed.
-        knowledge_context = top_drive.get("knowledge_context")
-        if knowledge_rule is not None and knowledge_context is not None:
-            tier = knowledge_rule(
-                tier, knowledge_context, knowledge_rule_params or {}, resolved_action_thresholds
-            )
-
         # Hysteresis (docs/design_goal.md section 13): an escalation tier
         # only takes effect once sustained for `hysteresis_cycles_required`
         # consecutive cycles - otherwise capped at WARN.
@@ -183,20 +163,17 @@ def make_plan_node(
             # (_normalize_prediction_summary), so state stays checkpoint-safe.
             "feature_maturity": top_drive["feature_maturity"],
             "stale_telemetry": top_drive.get("stale_telemetry", False),
+            # Missing topology must remain None so the guardrail can fail closed.
             "is_last_healthy_node_in_domain": top_drive.get(
-                "is_last_healthy_node_in_domain", False
+                "is_last_healthy_node_in_domain"
             ),
-            "quorum_ok_after_action": top_drive.get("quorum_ok_after_action", True),
+            "quorum_ok_after_action": top_drive.get("quorum_ok_after_action"),
             "high_io_period": top_drive.get("high_io_period", False),
             "maintenance_window_active": top_drive.get("maintenance_window_active", False),
             "control_arm": control_arm,
             # The tier this drive would have received had it not been held
             # back; None for every drive that was not.
             "withheld_action": withheld_action,
-            # What the knowledge base knew (None without one), and the drive's date:
-            # recorded for the audit trail; guardrails ignore both.
-            "knowledge_context": knowledge_context,
-            "as_of": top_drive.get("as_of"),
         }
         guardrail_result = deps.guardrail_evaluator(proposal)
 
@@ -229,12 +206,78 @@ def make_human_review_node(deps: AgentDependencies):
             }
         )
         approved = bool(decision.get("approved"))
+        proposal = dict(state["proposed_action"])
+        topology_revalidation = None
+        execution_block_reason = None
+
+        if approved and ActionTier(proposal["proposed_action"]) in {
+            ActionTier.MIGRATE,
+            ActionTier.DRAIN,
+        }:
+            # Never resume a destructive move on the topology evidence that
+            # existed before the human wait. Fetch the latest fleet snapshot
+            # and require native bool values for both safety checks.
+            if deps.topology_provider is not None:
+                # Preferred for a live system: a fresh lookup independent of
+                # any snapshot cached during Monitor/Analyze.
+                current_topology = deps.topology_provider(proposal["drive_id"])
+                topology_source = "topology_provider"
+            else:
+                # Simulator/fixture fallback. A live fleet should inject a
+                # topology_provider so this is not merely the old snapshot.
+                latest_snapshot = deps.fleet_state_provider()
+                current_topology = next(
+                    (
+                        drive
+                        for drive in latest_snapshot.get("drives", [])
+                        if drive.get("drive_id") == proposal["drive_id"]
+                    ),
+                    None,
+                )
+                topology_source = "fleet_snapshot"
+
+            last_node = (
+                current_topology.get("is_last_healthy_node_in_domain")
+                if current_topology is not None
+                else None
+            )
+            quorum_ok = (
+                current_topology.get("quorum_ok_after_action")
+                if current_topology is not None
+                else None
+            )
+            topology_known = isinstance(last_node, bool) and isinstance(quorum_ok, bool)
+            topology_revalidation = {
+                "fleet_snapshot_id": (
+                    current_topology.get("fleet_snapshot_id")
+                    if current_topology is not None
+                    else None
+                ),
+                "source": topology_source,
+                "drive_id": proposal["drive_id"],
+                "is_last_healthy_node_in_domain": last_node,
+                "quorum_ok_after_action": quorum_ok,
+                "topology_known": topology_known,
+            }
+            if topology_known:
+                # Use the latest values in the action/audit payload. Known
+                # hard violations may still be explicitly overridden by an
+                # operator under the repository's existing override policy.
+                proposal["is_last_healthy_node_in_domain"] = last_node
+                proposal["quorum_ok_after_action"] = quorum_ok
+            else:
+                execution_block_reason = "TOPOLOGY_UNKNOWN_AT_APPROVAL"
+
         return {
+            "proposed_action": proposal,
             "human_review_required": False,
             "human_decision": "approved" if approved else "rejected",
             "human_review_operator_id": decision.get("operator_id"),
             "human_review_reason_code": decision.get("reason_code"),
             "human_review_comment": decision.get("comment"),
+            "human_execution_blocked": execution_block_reason is not None,
+            "human_execution_block_reason": execution_block_reason,
+            "human_review_topology": topology_revalidation,
         }
 
     return human_review
@@ -286,9 +329,6 @@ def make_validate_node(deps: AgentDependencies):
             post_action_guardrail_result = deps.post_action_guardrail_evaluator(
                 execution_result, validation_result
             )
-
-        if deps.knowledge is not None:
-            deps.knowledge.record_cycle({**state, "decision_record_id": decision_record_id})
 
         return {
             "validation_result": validation_result,

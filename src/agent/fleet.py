@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -48,7 +47,12 @@ import numpy as np
 import polars as pl
 import yaml
 
-from src.agent.deps import ActionLedger, AgentDependencies, InMemoryActionLedger
+from src.agent.deps import (
+    ActionLedger,
+    AgentDependencies,
+    InMemoryActionLedger,
+    TopologyProvider,
+)
 from src.guardrails.adapter import build_guardrail_evaluator
 from src.logging_config import get_logger
 from src.models.access_log import record_test_access
@@ -67,15 +71,9 @@ DATA_CONFIG_PATH = Path("configs/data.yaml")
 MODEL_CONFIG_PATH = Path("configs/model.yaml")
 AGENT_CONFIG_PATH = Path("configs/agent.yaml")
 
-#: How many above-threshold drives the replay pool holds. Each cycle decides
-#: one drive, so drives past this cap are never decided at all. 100 truncated
-#: 2,274 of 2,374 above-threshold test drives on the full run; 5000 holds them
-#: all. Override with `--max-candidates`.
-DEFAULT_MAX_CANDIDATES = 5000
-
-#: Columns a candidate carries for the knowledge base when one is attached (identity of
-#: the cohort and age); added only then, so the agent's state is unchanged without it.
-CANDIDATE_CONTEXT_COLUMNS = ("drive_model", "model_family", "power_on_hours")
+#: How many drives reach checkpointed state. Only the highest-scoring one is
+#: ever acted on, so this bounds the checkpoint rather than the decision.
+DEFAULT_MAX_CANDIDATES = 100
 #: Left-side rows per slice of the snapshot join. Smaller than the training
 #: join's 2,000,000 because each slice is read at full width: 500k x 246
 #: float64 is under 1 GB, where 2M would be 3.9 GB for an output that is one
@@ -127,15 +125,9 @@ def overlaps_test_split(start: dt.date | None, end: dt.date | None, splits: dict
     """Whether `[start, end]` touches the test split.
 
     Test runs from the day after `validation_end` through `test_end`
-    (`src/labels/splits.py`, `pipelines/train_model.py`), or from
-    `sealed_start` when `test_split` is "sealed" (the Q1+Q2 -> Q3 window of
-    configs/model.yaml, where the days between `validation_end` and
-    `sealed_start` are unused). An open-ended window counts as overlapping,
-    because it cannot be shown not to."""
-    if splits.get("test_split") == "sealed" and splits.get("sealed_start"):
-        test_start = dt.date.fromisoformat(str(splits["sealed_start"]))
-    else:
-        test_start = dt.date.fromisoformat(splits["validation_end"]) + dt.timedelta(days=1)
+    (`src/labels/splits.py`, `pipelines/train_model.py`). An open-ended
+    window counts as overlapping, because it cannot be shown not to."""
+    test_start = dt.date.fromisoformat(splits["validation_end"]) + dt.timedelta(days=1)
     test_end = dt.date.fromisoformat(splits["test_end"])
     return (start is None or start <= test_end) and (end is None or end >= test_start)
 
@@ -201,8 +193,7 @@ def to_candidate_drives(
     *,
     action_thresholds: dict[str, float],
     max_candidates: int = DEFAULT_MAX_CANDIDATES,
-    context_columns: tuple[str, ...] = (),
-    include_as_of: bool = False,
+    topology_by_drive: dict[str, dict[str, bool | None]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """The lean per-drive dicts the agent state carries, highest risk first.
 
@@ -218,8 +209,9 @@ def to_candidate_drives(
     agent rejected from drives it was never shown - without it, a capped run
     reports every drive as reached and the attrition reads as zero.
 
-    `context_columns` (those present) and, with `include_as_of`, the row's date as an ISO
-    `as_of` are added for the knowledge base, which needs the date to answer as of it."""
+    `topology_by_drive` is an optional overlay from an authoritative
+    placement/replication metadata source. It must never be inferred from
+    SMART telemetry. Missing drives or fields remain unknown."""
     floor = min(action_thresholds.values()) if action_thresholds else 0.0
     candidates = (
         scored.filter(pl.col("p_fail") >= floor).sort("p_fail", descending=True)
@@ -229,6 +221,7 @@ def to_candidate_drives(
     above_threshold = candidates.height
     drives: list[dict[str, Any]] = []
     for row in candidates.head(max_candidates).to_dicts():
+        topology = (topology_by_drive or {}).get(row["drive_id"], {})
         drives.append(
             {
                 "drive_id": row["drive_id"],
@@ -236,11 +229,16 @@ def to_candidate_drives(
                 "feature_confidence": float(row["feature_confidence"]),
                 "feature_maturity": row["feature_maturity"],
                 "stale_telemetry": bool(row.get("stale_telemetry_flag") or False),
-                **{c: row[c] for c in context_columns if c in row},
-                **(
-                    {"as_of": row["date"].isoformat()}
-                    if include_as_of and row.get("date") is not None
-                    else {}
+                # These columns are optional because the historical Backblaze
+                # dataset has no placement metadata. If an authoritative
+                # topology join supplies them, carry them through unchanged;
+                # absent columns remain unknown and are fail-closed downstream.
+                "is_last_healthy_node_in_domain": topology.get(
+                    "is_last_healthy_node_in_domain",
+                    row.get("is_last_healthy_node_in_domain"),
+                ),
+                "quorum_ok_after_action": topology.get(
+                    "quorum_ok_after_action", row.get("quorum_ok_after_action")
                 ),
             }
         )
@@ -329,71 +327,6 @@ def _recording_executor(executed: list[dict[str, Any]]):
     return execute, validate
 
 
-def load_precomputed_scores(
-    scores_path: Path,
-    fallback_thresholds: dict[str, float],
-    thresholds_path: Path | None = None,
-    tier_key: str = "action_tiers",
-) -> tuple[pl.DataFrame, str, dict[str, float]]:
-    """`(drive_id, date, p_fail)` from a `train_merged_models` scores parquet,
-    the run id the agent logs for it, and its validation-tuned action tiers
-    (from the `agent_thresholds_h*.json` beside it; tiers with no reachable
-    threshold fall back to configs/agent.yaml, as for an MLflow run).
-
-    `thresholds_path` names a different file with the same layout (`score_column`,
-    `action_tiers`): how one model's column of the table is acted on with that
-    model's own tiers, since `train-merged` writes tiers for the agent ensemble only.
-
-    `tier_key` picks the tier set: `action_tiers` (lift targets) or `action_tiers_cost`
-    (cost-based, written by `scripts/freeze_stack_scorer.py`), following
-    configs/model.yaml `threshold.tier_rule`."""
-    from src.models.threshold import resolve_action_thresholds
-
-    # The thresholds file shares the scores file's suffix, tag included:
-    # merged_scores_h30.parquet -> agent_thresholds_h30.json,
-    # merged_scores_h30_<tag>.parquet -> agent_thresholds_h30_<tag>.json.
-    prefix = "merged_scores_"
-    if thresholds_path is not None:
-        meta_path = thresholds_path
-    else:
-        if not scores_path.stem.startswith(prefix):
-            raise ValueError(f"{scores_path.name} is not a `train-merged` scores file ({prefix}*)")
-        meta_path = scores_path.with_name(
-            f"agent_thresholds_{scores_path.stem[len(prefix) :]}.json"
-        )
-    if not meta_path.exists():
-        raise FileNotFoundError(f"{meta_path} not found; run `make train-merged` first.")
-    meta = json.loads(meta_path.read_text())
-    column = meta["score_column"]
-    scores = pl.read_parquet(scores_path, columns=["drive_id", "date", column]).rename(
-        {column: "p_fail"}
-    )
-    if scores.select("drive_id", "date").is_duplicated().any():
-        raise ValueError(f"{scores_path} repeats a (drive_id, date) row")
-    if tier_key not in meta:
-        raise KeyError(f"{meta_path} has no {tier_key!r}; it holds {sorted(meta)}")
-    thresholds = resolve_action_thresholds(meta[tier_key], fallback_thresholds)
-    return scores, f"precomputed:{column}", thresholds
-
-
-def join_precomputed_scores(snapshot: pl.DataFrame, scores: pl.DataFrame) -> pl.DataFrame:
-    """The snapshot rows that have a precomputed score, with it as `p_fail`.
-    A drive whose snapshot day was not scored (outside the evaluated splits)
-    is left out and logged rather than given an invented score."""
-    joined = snapshot.join(
-        scores.with_columns(pl.col("date").cast(snapshot.schema["date"])),
-        on=["drive_id", "date"],
-        how="inner",
-    )
-    logger.info(
-        "precomputed_scores_joined",
-        snapshot_drives=snapshot.height,
-        scored_drives=joined.height,
-        unscored_drives=snapshot.height - joined.height,
-    )
-    return joined
-
-
 def build_fleet_dependencies(
     *,
     start_date: dt.date | None = None,
@@ -404,20 +337,16 @@ def build_fleet_dependencies(
     data_config: dict | None = None,
     model_config: dict | None = None,
     agent_config: dict | None = None,
-    scores_path: Path | None = None,
-    thresholds_path: Path | None = None,
-    knowledge: Any = None,
+    topology_by_drive: dict[str, dict[str, bool | None]] | None = None,
+    topology_provider: TopologyProvider | None = None,
 ) -> FleetAgent:
     """Bind the MAPE-K loop to the real gold feature table and trained model.
 
-    `scores_path` (merged approach): act on precomputed scores instead of an
-    MLflow model - `train_merged_models`' `merged_scores_h*.parquet`, with the
-    `agent_thresholds_h*.json` written beside it naming the column and its
-    action tiers (tuned on validation). See `load_precomputed_scores`.
-
     The snapshot is built once, here, because `fleet_state_provider` is
     called twice per cycle and a real scan is not free. To advance the clock,
-    build another one."""
+    build another one. `topology_by_drive` can supply an authoritative,
+    snapshot-consistent placement overlay; no topology is derivable from the
+    historical Backblaze/SMART feature table itself."""
     data_config, model_config, agent_config = _configs(data_config, model_config, agent_config)
 
     gold_dir = Path(data_config["gold_dir"])
@@ -429,25 +358,15 @@ def build_fleet_dependencies(
     if not metadata_path.exists():
         raise FileNotFoundError(f"{metadata_path} not found; run `make build-silver` first.")
 
-    precomputed: pl.DataFrame | None = None
-    if scores_path is not None:
-        tier_rule = model_config.get("threshold", {}).get("tier_rule", "lift")
-        precomputed, resolved_run_id, action_thresholds = load_precomputed_scores(
-            Path(scores_path),
-            agent_config["action_thresholds"],
-            thresholds_path,
-            tier_key="action_tiers_cost" if tier_rule == "cost" else "action_tiers",
-        )
-    else:
-        import mlflow
+    import mlflow
 
-        mlflow.set_tracking_uri(model_config["mlflow"]["tracking_uri"])
-        resolved_run_id = run_id or latest_run_id_for_horizon(
-            model_config["mlflow"]["experiment_name"], model_config["primary_horizon_days"]
-        )
-        action_thresholds = action_thresholds_for_run(
-            resolved_run_id, agent_config["action_thresholds"]
-        )
+    mlflow.set_tracking_uri(model_config["mlflow"]["tracking_uri"])
+    resolved_run_id = run_id or latest_run_id_for_horizon(
+        model_config["mlflow"]["experiment_name"], model_config["primary_horizon_days"]
+    )
+    action_thresholds = action_thresholds_for_run(
+        resolved_run_id, agent_config["action_thresholds"]
+    )
 
     if overlaps_test_split(start_date, end_date, model_config["splits"]):
         record_test_access(
@@ -467,19 +386,14 @@ def build_fleet_dependencies(
         end_date=end_date,
         chunk_rows=DEFAULT_SNAPSHOT_CHUNK_ROWS,
     )
-    if precomputed is not None:
-        scored = join_precomputed_scores(snapshot, precomputed)
-    else:
-        scored = score_snapshot(
-            snapshot,
-            load_scoring_model(resolved_run_id, model_config["model"].get("type", "lightgbm")),
-        )
+    scored = score_snapshot(
+        snapshot, load_scoring_model(resolved_run_id, model_config["model"].get("type", "lightgbm"))
+    )
     drives, above_threshold = to_candidate_drives(
         scored,
         action_thresholds=action_thresholds,
         max_candidates=max_candidates,
-        context_columns=CANDIDATE_CONTEXT_COLUMNS if knowledge is not None else (),
-        include_as_of=knowledge is not None,
+        topology_by_drive=topology_by_drive,
     )
     snapshot_id = _snapshot_id((start_date, end_date), scored.height)
     logger.info(
@@ -527,16 +441,12 @@ def build_fleet_dependencies(
 
     dependencies = AgentDependencies(
         fleet_state_provider=fleet_state_provider,
-        predictor=(
-            (lambda snap: {"drives": knowledge.annotate(snap["drives"])})
-            if knowledge is not None
-            else (lambda snap: {"drives": snap["drives"]})
-        ),
+        predictor=lambda snap: {"drives": snap["drives"]},
         guardrail_evaluator=build_guardrail_evaluator(),
         executor=execute,
         validator=validate,
         action_ledger=action_ledger or InMemoryActionLedger(),
-        knowledge=knowledge,
+        topology_provider=topology_provider,
     )
     return FleetAgent(
         dependencies=dependencies,

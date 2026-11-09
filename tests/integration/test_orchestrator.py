@@ -19,6 +19,7 @@ LAST_NODE_DRIVE = {
     "feature_maturity": FeatureMaturity.MATURE,
     "stale_telemetry": False,
     "is_last_healthy_node_in_domain": True,
+    "quorum_ok_after_action": True,
 }
 
 HEALTHY_DRIVE = {
@@ -83,6 +84,9 @@ def test_blocked_action_appears_in_pending_queue_and_run_cycle_reports_pending()
     assert len(decisions) == 1
     assert decisions[0]["action_id"] == action_id
     assert decisions[0]["human_decision"] == "approved"
+    assert decisions[0]["human_execution_blocked"] is False
+    assert decisions[0]["human_review_topology"]["topology_known"] is True
+    assert decisions[0]["human_review_topology"]["is_last_healthy_node_in_domain"] is True
     assert decisions[0]["execution_result"]["success"] is True
     # The original guardrail evaluation hit a hard violation (HARD_NO_LAST_NODE);
     # a human choosing to override and execute anyway doesn't retroactively
@@ -90,6 +94,57 @@ def test_blocked_action_appears_in_pending_queue_and_run_cycle_reports_pending()
     # 16 veto semantics apply to the decision that was made, not any
     # subsequent human override of it).
     assert decisions[0]["trust_score_provisional"] == 0.0
+
+
+def test_unknown_topology_at_approval_is_audited_and_never_executed():
+    call_log: list[str] = []
+    topology_lookups: list[str] = []
+    deps = AgentDependencies(
+        fleet_state_provider=lambda: {
+            "fleet_snapshot_id": "cached-snap",
+            "drives": [LAST_NODE_DRIVE],
+        },
+        topology_provider=lambda drive_id: (
+            topology_lookups.append(drive_id)
+            or {
+                "fleet_snapshot_id": "fresh-snap",
+                "is_last_healthy_node_in_domain": None,
+                "quorum_ok_after_action": None,
+            }
+        ),
+        predictor=lambda snap: {"drives": snap["drives"]},
+        guardrail_evaluator=build_guardrail_evaluator(),
+        executor=_make_executor(call_log),
+        validator=_validator,
+    )
+    store = InMemoryAuditStore()
+
+    with compiled_agent(deps, plan_kwargs=IMMEDIATE_ESCALATION_PLAN_KWARGS) as app:
+        orchestrator = AgentOrchestrator(app=app, store=store)
+        pending = orchestrator.run_cycle("orch-unknown-topology-approval")
+        assert pending["status"] == "pending_review"
+
+        outcome = orchestrator.resume_after_decision(
+            pending["action_id"],
+            approve=True,
+            operator_id="op-unknown",
+            reason_code="MANUAL_REVIEW",
+        )
+
+    assert topology_lookups == ["D-1"]
+    assert outcome["status"] == "blocked_topology_unknown"
+    assert outcome["state"]["human_execution_blocked"] is True
+    assert call_log == []
+
+    decisions = store.list_decisions()
+    assert len(decisions) == 1
+    decision = decisions[0]
+    assert decision["human_decision"] == "approved"
+    assert decision["human_execution_blocked"] is True
+    assert decision["human_execution_block_reason"] == "TOPOLOGY_UNKNOWN_AT_APPROVAL"
+    assert decision["human_review_topology"]["source"] == "topology_provider"
+    assert decision["human_review_topology"]["fleet_snapshot_id"] == "fresh-snap"
+    assert decision["execution_result"] is None
 
 
 def test_rejecting_a_pending_action_never_executes_it():

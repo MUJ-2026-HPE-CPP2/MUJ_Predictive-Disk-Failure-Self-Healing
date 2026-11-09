@@ -23,6 +23,9 @@ class AgentState(TypedDict, total=False):
     human_review_operator_id: str
     human_review_reason_code: str
     human_review_comment: str
+    human_execution_blocked: bool
+    human_execution_block_reason: str
+    human_review_topology: dict[str, Any]
     execution_result: dict[str, Any]
     validation_result: dict[str, Any]
     post_action_guardrail_result: dict[str, Any] | None

@@ -52,6 +52,22 @@ def telemetry_freshness(ctx: RuleContext) -> GuardrailViolation | None:
     return None
 
 
+def topology_known(ctx: RuleContext) -> GuardrailViolation | None:
+    if ctx.is_destructive() and (
+        not isinstance(ctx.is_last_healthy_node_in_domain, bool)
+        or not isinstance(ctx.quorum_ok_after_action, bool)
+    ):
+        return GuardrailViolation(
+            rule_id="HARD_TOPOLOGY_UNKNOWN",
+            severity=GuardrailSeverity.HARD,
+            message=(
+                "Cannot safely perform this destructive action: failure-domain or replication "
+                "quorum topology is unavailable or incomplete."
+            ),
+        )
+    return None
+
+
 def no_last_node(ctx: RuleContext) -> GuardrailViolation | None:
     if ctx.proposed_action == ActionTier.DRAIN and ctx.is_last_healthy_node_in_domain:
         return GuardrailViolation(
@@ -140,6 +156,7 @@ ALL_RULES = (
     pred_threshold,
     feature_confidence,
     telemetry_freshness,
+    topology_known,
     no_last_node,
     quorum,
     max_drains,

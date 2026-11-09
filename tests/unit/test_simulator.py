@@ -30,6 +30,8 @@ def test_snapshot_reflects_current_state():
     snapshot = sim.snapshot()
     assert len(snapshot["drives"]) == 3
     assert all(d["state"] == "HEALTHY" for d in snapshot["drives"])
+    assert all(d["is_last_healthy_node_in_domain"] is True for d in snapshot["drives"])
+    assert all(d["quorum_ok_after_action"] is True for d in snapshot["drives"])
 
 
 def test_is_last_healthy_node_in_domain():
@@ -39,6 +41,65 @@ def test_is_last_healthy_node_in_domain():
     # node-b shares no domain with another node, but has 2 drives of its own;
     # still the only node in rack-2, so also "last" by this domain definition.
     assert sim.is_last_healthy_node_in_domain("D-2") is True
+
+
+def test_empty_node_is_unhealthy_not_unknown():
+    sim = _two_node_fleet()
+    sim.nodes["node-empty"] = Node("node-empty", failure_domain="rack-1", drive_ids=[])
+    assert sim._node_is_healthy(sim.nodes["node-empty"]) is False
+    assert sim.is_last_healthy_node_in_domain("D-1") is True
+    by_id = {drive["drive_id"]: drive for drive in sim.snapshot()["drives"]}
+    assert by_id["D-1"]["is_last_healthy_node_in_domain"] is True
+
+
+def test_topology_checks_return_unknown_for_missing_membership():
+    sim = _two_node_fleet()
+    sim.replication_groups.clear()
+    assert sim.quorum_ok_after_drain("D-1") is None
+    snapshot = sim.snapshot()
+    by_id = {drive["drive_id"]: drive for drive in snapshot["drives"]}
+    assert by_id["D-1"]["quorum_ok_after_action"] is None
+
+
+def test_last_node_check_returns_unknown_for_missing_node_metadata():
+    sim = _two_node_fleet()
+    del sim.nodes["node-a"]
+    assert sim.is_last_healthy_node_in_domain("D-1") is None
+
+
+def test_quorum_is_unknown_when_membership_is_inconsistent():
+    sim = _two_node_fleet()
+    sim.drives["D-2"].replication_group_id = "group-2"
+    assert sim.quorum_ok_after_drain("D-1") is None
+    by_id = {drive["drive_id"]: drive for drive in sim.snapshot()["drives"]}
+    assert by_id["D-1"]["quorum_ok_after_action"] is None
+
+
+def test_snapshot_computes_each_node_health_once(monkeypatch):
+    sim = _two_node_fleet()
+    calls = 0
+    original = sim._node_is_healthy
+
+    def counting_node_health(node):
+        nonlocal calls
+        calls += 1
+        return original(node)
+
+    monkeypatch.setattr(sim, "_node_is_healthy", counting_node_health)
+    sim.snapshot()
+    assert calls == len(sim.nodes)
+
+
+def test_snapshot_uses_cached_replication_group_health(monkeypatch):
+    sim = _two_node_fleet()
+
+    def unexpected_per_drive_scan(_drive_id):
+        raise AssertionError("snapshot should cache group health, not rescan per drive")
+
+    monkeypatch.setattr(sim, "quorum_ok_after_drain", unexpected_per_drive_scan)
+    snapshot = sim.snapshot()
+    assert len(snapshot["drives"]) == len(sim.drives)
+    assert all(drive["quorum_ok_after_action"] is True for drive in snapshot["drives"])
 
 
 def test_quorum_ok_after_drain():

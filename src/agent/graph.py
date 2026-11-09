@@ -32,6 +32,8 @@ def _route_after_plan(state: AgentState) -> str:
 
 
 def _route_after_human_review(state: AgentState) -> str:
+    if state.get("human_execution_blocked"):
+        return "blocked"
     return "execute" if state.get("human_decision") == "approved" else "rejected"
 
 
@@ -62,7 +64,9 @@ def build_agent_graph(
         "plan", _route_after_plan, {"execute": "execute", "human_review": "human_review"}
     )
     graph.add_conditional_edges(
-        "human_review", _route_after_human_review, {"execute": "execute", "rejected": END}
+        "human_review",
+        _route_after_human_review,
+        {"execute": "execute", "rejected": END, "blocked": END},
     )
     graph.add_edge("execute", "validate")
     graph.add_edge("validate", END)

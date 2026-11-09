@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 FleetStateProvider = Callable[[], dict[str, Any]]
+#: Fresh authoritative topology lookup used immediately before a human-approved
+#: destructive action resumes. Missing drive/fields must be returned as None.
+TopologyProvider = Callable[[str], dict[str, Any] | None]
 Predictor = Callable[[dict[str, Any]], dict[str, Any]]
 GuardrailEvaluator = Callable[[dict[str, Any]], dict[str, Any]]
 PostActionGuardrailEvaluator = Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]
@@ -119,8 +122,4 @@ class AgentDependencies:
     post_action_guardrail_evaluator: PostActionGuardrailEvaluator = field(
         default_factory=_default_post_action_guardrail_evaluator
     )
-    #: The Knowledge component (`src.agent.knowledge.KnowledgeBase`), or None. When set,
-    #: Validate records each decision in it; whoever builds the predictor may use it to
-    #: annotate candidates (`KnowledgeBase.annotate`). Typed loosely to keep
-    #: `src.agent.deps` free of the knowledge package's imports.
-    knowledge: Any = None
+    topology_provider: TopologyProvider | None = None

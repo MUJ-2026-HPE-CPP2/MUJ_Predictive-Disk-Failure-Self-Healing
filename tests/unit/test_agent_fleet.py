@@ -149,9 +149,36 @@ def test_a_candidate_carries_exactly_the_fields_the_policy_needs(tmp_path):
         "feature_confidence",
         "feature_maturity",
         "stale_telemetry",
+        "is_last_healthy_node_in_domain",
+        "quorum_ok_after_action",
     }
+    assert drive["is_last_healthy_node_in_domain"] is None
+    assert drive["quorum_ok_after_action"] is None
     assert isinstance(drive["stale_telemetry"], bool)
     assert isinstance(drive["p_fail"], float)
+
+
+def test_authoritative_topology_overlay_is_carried_to_candidate(tmp_path):
+    features, metadata = _gold(tmp_path, n_drives=50)
+    scored = score_snapshot(load_fleet_snapshot(features, metadata), _Model())
+    topology = {
+        "d049": {
+            "is_last_healthy_node_in_domain": False,
+            "quorum_ok_after_action": True,
+        }
+    }
+    drives, _ = to_candidate_drives(
+        scored,
+        action_thresholds=THRESHOLDS,
+        max_candidates=50,
+        topology_by_drive=topology,
+    )
+    by_id = {drive["drive_id"]: drive for drive in drives}
+    assert by_id["d049"]["is_last_healthy_node_in_domain"] is False
+    assert by_id["d049"]["quorum_ok_after_action"] is True
+    # Drives without an authoritative placement record remain unknown.
+    assert by_id["d048"]["is_last_healthy_node_in_domain"] is None
+    assert by_id["d048"]["quorum_ok_after_action"] is None
 
 
 def test_the_provider_puts_only_the_top_drive_into_state(tmp_path):
@@ -195,18 +222,3 @@ def test_an_exhausted_pool_yields_no_drives_rather_than_raising(tmp_path):
         return {"fleet_snapshot_id": "s", "drives": [max(empty, key=lambda d: d["p_fail"])]}
 
     assert provider()["drives"] == []
-
-
-def test_sealed_test_split_starts_at_sealed_start():
-    """With test_split: sealed the test period is the sealed window, so the
-    unused days between validation_end and sealed_start are not test."""
-    splits = {
-        "validation_end": "2026-05-01",
-        "test_end": "2026-08-31",
-        "sealed_start": "2026-07-01",
-        "test_split": "sealed",
-    }
-    assert not overlaps_test_split(dt.date(2026, 5, 2), dt.date(2026, 6, 30), splits)
-    assert overlaps_test_split(dt.date(2026, 6, 30), dt.date(2026, 7, 1), splits)
-    assert overlaps_test_split(dt.date(2026, 8, 31), dt.date(2026, 9, 30), splits)
-    assert not overlaps_test_split(dt.date(2026, 9, 1), dt.date(2026, 9, 30), splits)

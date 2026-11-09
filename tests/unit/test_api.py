@@ -18,6 +18,7 @@ LAST_NODE_DRIVE = {
     "feature_maturity": FeatureMaturity.MATURE,
     "stale_telemetry": False,
     "is_last_healthy_node_in_domain": True,
+    "quorum_ok_after_action": True,
 }
 
 HEALTHY_DRIVE = {

@@ -75,6 +75,11 @@ def generate_explanation(
 
     if agent_result.get("human_review_required"):
         lines.append("Routed to human review.")
+    if agent_result.get("human_execution_blocked"):
+        lines.append(
+            "Human approval was recorded, but execution was blocked because "
+            "topology remained unknown at approval time."
+        )
     elif agent_result.get("execution_result"):
         success = agent_result["execution_result"].get("success")
         lines.append("Action executed successfully." if success else "Action execution failed.")
