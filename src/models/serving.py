@@ -98,9 +98,7 @@ def latest_row_per_drive(
     # columns, ~20 GB) for the join - measured as an out-of-memory exit at
     # the first chunk on real data. An eager right side has no shared cache.
     return _as_dataframe(
-        chunked_inner_join(
-            scan, latest_dates, on=["drive_id", "date"], chunk_rows=chunk_rows
-        ),
+        chunked_inner_join(scan, latest_dates, on=["drive_id", "date"], chunk_rows=chunk_rows),
         context="latest_row_per_drive's chunked join",
     )
 
@@ -139,14 +137,10 @@ def score_latest_drive_day(
     thresholds. `calibrated_p_fail` stores the calibrated probability when
     a calibrator is provided; it is None for callers without one."""
     missing = [
-        column
-        for column in REQUIRED_CONFIDENCE_COLUMNS
-        if column not in latest_features.columns
+        column for column in REQUIRED_CONFIDENCE_COLUMNS if column not in latest_features.columns
     ]
     if missing:
-        raise ValueError(
-            f"latest_features is missing required columns: {missing}"
-        )
+        raise ValueError(f"latest_features is missing required columns: {missing}")
 
     x = latest_features.select(feature_columns).fill_null(0.0).to_numpy()
     p_fail_scores = np.asarray(predict_proba_positive(model, x))
@@ -160,9 +154,7 @@ def score_latest_drive_day(
     predictions = []
     rows = latest_features.to_dicts()
 
-    for index, (row, p_fail) in enumerate(
-        zip(rows, p_fail_scores, strict=True)
-    ):
+    for index, (row, p_fail) in enumerate(zip(rows, p_fail_scores, strict=True)):
         confidence = FeatureConfidence(
             drive_id=row["drive_id"],
             as_of=as_of,
@@ -182,9 +174,7 @@ def score_latest_drive_day(
                 horizon_days=horizon_days,
                 p_fail=float(p_fail),
                 calibrated_p_fail=(
-                    float(calibrated_scores[index])
-                    if calibrated_scores is not None
-                    else None
+                    float(calibrated_scores[index]) if calibrated_scores is not None else None
                 ),
                 feature_confidence=confidence,
             )
@@ -216,13 +206,9 @@ def propose_actions(
             p_fail=prediction.p_fail,
             feature_confidence=confidence.feature_confidence,
             feature_maturity=confidence.feature_maturity,
-            stale_telemetry=stale_telemetry_by_drive.get(
-                prediction.drive_id, False
-            ),
+            stale_telemetry=stale_telemetry_by_drive.get(prediction.drive_id, False),
             action_thresholds=action_thresholds,
-            min_confidence_for_destructive_action=(
-                min_confidence_for_destructive_action
-            ),
+            min_confidence_for_destructive_action=(min_confidence_for_destructive_action),
         )
 
         if tier == ActionTier.MONITOR:
