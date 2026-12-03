@@ -19,16 +19,14 @@ import mlflow
 from src.logging_config import configure_logging, get_logger
 from src.models.calibration import IsotonicCalibrator
 from src.models.features import select_feature_columns
+from src.models.pinned import resolve_serving_run_id
 from src.models.serving import (
     join_feature_maturity,
     latest_row_per_drive,
     propose_actions,
     score_latest_drive_day,
 )
-from src.models.trained_thresholds import (
-    action_thresholds_for_run,
-    latest_run_id_for_horizon,
-)
+from src.models.trained_thresholds import action_thresholds_for_run
 from src.models.two_stage import load_two_stage
 from src.resource_limits import apply_memory_limit_from_config
 
@@ -84,7 +82,7 @@ def main() -> None:
     horizon_days = model_config["primary_horizon_days"]
 
     # Select a model run trained for the configured prediction horizon.
-    run_id = latest_run_id_for_horizon(experiment_name, horizon_days)
+    run_id = resolve_serving_run_id(experiment_name, horizon_days, model_config=model_config)
 
     # Load the calibrator saved with this exact model run.
     # If unavailable, retain raw scores and continue scoring.
