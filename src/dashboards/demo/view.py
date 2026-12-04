@@ -14,6 +14,7 @@ import streamlit as st
 import yaml
 
 from src.dashboards.demo import components as c
+from src.simulator.replay import FAILURE_KINDS
 
 DEMO_CONFIG = Path("configs/demo.yaml")
 # Overridable so the app can be pointed at another recording (and tested on a tiny one).
@@ -194,8 +195,10 @@ def charts(
     risk_counts: pl.DataFrame | None = None,
     height: int = 150,
 ) -> None:
-    """Cost and outcomes; with `risk_counts`, the risk the model sees beside them."""
-    cols = st.columns(3 if risk_counts is not None else 2)
+    """Cost, outcomes and where the failures went; with `risk_counts`, the risk the model
+    sees beside them."""
+    widths = [1.0, 1.0, 0.85] + ([1.0] if risk_counts is not None else [])
+    cols = st.columns(widths)
     with cols[0]:
         st.markdown(
             '<div class="section">Cumulative cost'
@@ -219,6 +222,7 @@ def charts(
                 [
                     ("Prevented", c.GOOD),
                     ("Failed after a warning", c.SERIOUS),
+                    ("Failed after a false alarm", c.LATE),
                     ("Unplanned", c.CRITICAL),
                 ]
             )
@@ -228,8 +232,19 @@ def charts(
         st.altair_chart(
             c.outcomes_chart(events, dates, upto, height=height, legend=False), width="stretch"
         )
+    with cols[2]:
+        st.markdown(
+            '<div class="section">Where the failures went <span class="sub">· so far</span></div>',
+            unsafe_allow_html=True,
+        )
+        mix = c.failure_mix(events, upto)
+        donut, legend = st.columns([1, 1.15], vertical_alignment="center")
+        with donut:
+            st.altair_chart(c.failure_mix_chart(mix, height=height), width="content")
+        with legend:
+            st.markdown(c.failure_mix_html(mix), unsafe_allow_html=True)
     if risk_counts is not None:
-        with cols[2]:
+        with cols[3]:
             st.markdown(
                 '<div class="section">Risk the model sees <span class="sub">· drives per level'
                 "</span>"
@@ -298,7 +313,7 @@ def spotlight(
     for e in mine.iter_rows(named=True):
         if e["kind"] in ("cordon", "migrate", "drain"):
             marks.append({"date": e["date"], "label": f"agent: {e['kind']}", "color": c.PROTECTED})
-        elif e["kind"] in ("prevented", "warned_failure", "surprise") and not e["after_window"]:
+        elif e["kind"] in FAILURE_KINDS and not e["after_window"]:
             marks.append(
                 {"date": e["date"], "label": "drive failed", "color": c.EVENT_STYLE[e["kind"]][2]}
             )

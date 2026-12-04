@@ -10,6 +10,9 @@ Five days from D0, thresholds warn .5 / cordon .7 / migrate .8 / drain .9, outco
     E   drain-level (0.95) days 0-1                     -> drained day 0 (the drain slot)
     F   drain-level (0.93) days 0-1                     -> drain stopped by HARD_MAX_DRAINS
     G..J healthy (0.10)
+
+Tests can add a failure for D after its horizon (day 3 or 4) to get a failure after a
+false alarm (`late_failure`).
 """
 
 from __future__ import annotations

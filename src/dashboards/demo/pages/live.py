@@ -157,7 +157,7 @@ with st.status(
         f"- **Execute**: {acted:,} executed on the simulated fleet\n"
         f"- **Validate**: data integrity, service continuity and quorum checked after each action\n"
         f"- **Outcomes**: {counts.get('prevented', 0)} prevented, "
-        f"{counts.get('surprise', 0) + counts.get('warned_failure', 0)} unplanned failures"
+        f"{c.unplanned_failures(counts)} unplanned failures"
     )
 
 prev = days.row(-2, named=True) if days.height > 1 else None

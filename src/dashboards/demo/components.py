@@ -40,6 +40,7 @@ GOOD = "#0aac23"
 SERIOUS = "#f18a59"
 CRITICAL = "#dc3c3d"
 MUTED = "#5b6573"
+LATE = "#c9a0dc"  # acted on, a false alarm at 30 days, failed later: an uncredited early warning
 FEATURE_BAR = "#7d8fb3"  # the model panel's feature bars (one series)
 REACTIVE = "#e76624"  # categorical slot 2 (orange), the "without the agent" series
 
@@ -55,6 +56,7 @@ STATE_COLORS = {
     "surprise": CRITICAL,
     "false_alarm": MUTED,
     "declined": MUTED,
+    "late_failure": LATE,
 }
 
 # Short labels: the legend sits on one line under the (compact) fleet map.
@@ -66,6 +68,7 @@ LEGEND = (
     ("Prevented", GOOD),
     ("Failed after warning", SERIOUS),
     ("Unplanned", CRITICAL),
+    ("Failed after false alarm", LATE),
     ("False alarm", MUTED),
 )
 
@@ -74,6 +77,7 @@ EVENT_STYLE: dict[str, tuple[str, str, str]] = {
     "prevented": ("🛡️", "Failure prevented", GOOD),
     "surprise": ("⚠️", "Unplanned failure", CRITICAL),
     "warned_failure": ("🟠", "Failed after a warning", SERIOUS),
+    "late_failure": ("🟣", "Failed after a false alarm", LATE),
     "false_alarm": ("◻️", "False alarm", MUTED),
     "drain": ("⏏️", "Drained", PROTECTED),
     "migrate": ("🔀", "Data migrated off", PROTECTED),
@@ -227,6 +231,16 @@ def render_fleet(
     return image
 
 
+#: Failures that cost a full unplanned incident: everything but a prevented one.
+UNPLANNED_KINDS = ("warned_failure", "surprise", "late_failure")
+
+
+def unplanned_failures(counts: dict[str, Any]) -> int:
+    """Unplanned failures from a KPI row or an event-kind count (older replays have no
+    `late_failure`)."""
+    return sum(int(counts.get(k) or 0) for k in UNPLANNED_KINDS)
+
+
 STATE_LABELS = {
     "healthy": "Healthy",
     "warned": "On watch",
@@ -238,6 +252,7 @@ STATE_LABELS = {
     "warned_failure": "Failed after a warning",
     "surprise": "Unplanned failure",
     "false_alarm": "False alarm",
+    "late_failure": "Failed after a false alarm (acted on, failed after 30 days)",
     "declined": "Action declined by an operator",
 }
 MAP_HEIGHT = 305  # px: the fleet map's fixed on-screen height, image and hover chart alike
@@ -438,8 +453,8 @@ def kpi_values(
     def d(key: str) -> int:
         return int(kpis[key] - (prev[key] if prev else 0))
 
-    unplanned = kpis["surprise"] + kpis["warned_failure"]
-    prev_unplanned = (prev["surprise"] + prev["warned_failure"]) if prev else 0
+    unplanned = unplanned_failures(kpis)
+    prev_unplanned = unplanned_failures(prev) if prev else 0
     caught = kpis["prevented"] / kpis["failures"] if kpis["failures"] else None
     lead = kpis.get("avg_lead_days")
     return [
@@ -574,7 +589,7 @@ def toast_lines(events: pl.DataFrame) -> list[tuple[str, str]]:
     if counts.get("prevented"):
         n = counts["prevented"]
         out.append(("🛡️", f"{n} failure{'s' if n > 1 else ''} prevented: data was already safe"))
-    unplanned = counts.get("surprise", 0) + counts.get("warned_failure", 0)
+    unplanned = unplanned_failures(counts)
     if unplanned:
         out.append(("⚠️", f"{unplanned} unplanned failure{'s' if unplanned > 1 else ''}"))
     if counts.get("review_requested"):
@@ -683,7 +698,7 @@ def cost_chart(
     )
 
 
-OUTCOME_ORDER = ["Prevented", "Failed after a warning", "Unplanned"]
+OUTCOME_ORDER = ["Prevented", "Failed after a warning", "Failed after a false alarm", "Unplanned"]
 
 
 def outcomes_chart(
@@ -697,6 +712,7 @@ def outcomes_chart(
     names = {
         "prevented": "Prevented",
         "warned_failure": "Failed after a warning",
+        "late_failure": "Failed after a false alarm",
         "surprise": "Unplanned",
     }
     daily = (
@@ -734,7 +750,7 @@ def outcomes_chart(
             ),
             color=alt.Color(
                 "outcome:N",
-                scale=alt.Scale(domain=OUTCOME_ORDER, range=[GOOD, SERIOUS, CRITICAL]),
+                scale=alt.Scale(domain=OUTCOME_ORDER, range=[GOOD, SERIOUS, LATE, CRITICAL]),
                 legend=alt.Legend(orient="top", title=None, labelColor=TEXT) if legend else None,
             ),
             order=alt.Order("order:Q"),
@@ -747,6 +763,98 @@ def outcomes_chart(
         .properties(height=height)
         .configure_view(strokeWidth=0)
         .configure(background="transparent")
+    )
+
+
+#: The failure mix, outer ring, clockwise from 12 o'clock: (kind, label, colour). The inner
+#: ring splits the same failures into "no warning" (the surprises) and "flagged" (the rest).
+FAILURE_MIX = (
+    ("surprise", "No warning", CRITICAL),
+    ("prevented", "Prevented", GOOD),
+    ("late_failure", "After a false alarm", LATE),
+    ("warned_failure", "Watched only", SERIOUS),
+)
+
+
+def failure_mix(events: pl.DataFrame, upto: dt.date) -> dict[str, int]:
+    """Real failures in the window up to `upto`, by what the agent had done before each."""
+    landed = events.filter(
+        pl.col("kind").is_in([k for k, _, _ in FAILURE_MIX])
+        & (pl.col("date") <= upto)
+        & ~pl.col("after_window")
+    )
+    counts = dict(landed.group_by("kind").len().iter_rows()) if landed.height else {}
+    return {k: int(counts.get(k, 0)) for k, _, _ in FAILURE_MIX}
+
+
+def failure_mix_chart(mix: dict[str, int], height: int = 150) -> alt.LayerChart:
+    """A nested donut: inner ring no warning / flagged, outer ring what happened to the
+    flagged ones; the total in the middle."""
+    total = sum(mix.values())
+    outer = [
+        {"label": label, "n": mix[k], "order": i, "color": color}
+        for i, (k, label, color) in enumerate(FAILURE_MIX)
+    ]
+    inner = [
+        {"label": "No warning", "n": mix["surprise"], "order": 0, "color": CRITICAL},
+        {
+            "label": "Flagged before failing",
+            "n": total - mix["surprise"],
+            "order": 1,
+            "color": PROTECTED,
+        },
+    ]
+    r = height / 2
+
+    def ring(rows: list[dict[str, Any]], r0: float, r1: float) -> alt.Chart:
+        return (
+            alt.Chart(pl.DataFrame(rows).to_pandas())
+            .mark_arc(innerRadius=r0, outerRadius=r1, stroke=SURFACE, strokeWidth=1.5)
+            .encode(
+                theta=alt.Theta("n:Q", stack=True),
+                order=alt.Order("order:Q"),
+                color=alt.Color("color:N", scale=None),
+                tooltip=[
+                    alt.Tooltip("label:N", title="failures"),
+                    alt.Tooltip("n:Q", title="drives"),
+                ],
+            )
+        )
+
+    centre = (
+        alt.Chart(pl.DataFrame({"t": [f"{total:,}"]}).to_pandas())
+        .mark_text(fontSize=15, fontWeight="bold", color=TEXT)
+        .encode(text="t:N")
+    )
+    return (
+        alt.layer(ring(inner, r * 0.42, r * 0.66), ring(outer, r * 0.69, r * 0.98), centre)
+        .properties(height=height, width=height)
+        .configure_view(strokeWidth=0)
+        .configure(background="transparent")
+    )
+
+
+def failure_mix_html(mix: dict[str, int]) -> str:
+    """The donut's legend with the counts: no warning, then the flagged ones and their split."""
+    total = sum(mix.values()) or 1
+    flagged = total - mix["surprise"] if sum(mix.values()) else 0
+
+    def line(color: str, label: str, n: int, indent: bool = False) -> str:
+        pad = "padding-left:0.9rem;" if indent else ""
+        return (
+            f'<div class="mixrow" style="{pad}"><span class="dot" style="background:{color}">'
+            f"</span>{html.escape(label)} <b>{n:,}</b> "
+            f'<span class="sub">{100 * n / total:.0f}%</span></div>'
+        )
+
+    return (
+        '<div class="mix">'
+        + line(CRITICAL, "No warning", mix["surprise"])
+        + line(PROTECTED, "Flagged", flagged)
+        + line(GOOD, "Prevented", mix["prevented"], True)
+        + line(LATE, "After a false alarm", mix["late_failure"], True)
+        + line(SERIOUS, "Watched only", mix["warned_failure"], True)
+        + "</div>"
     )
 
 
@@ -842,6 +950,9 @@ CSS = f"""
   .chip {{ display: inline-flex; align-items: center; gap: 4px; color: {TEXT_2};
            font-size: .74rem; white-space: nowrap; }}
   .dot {{ width: 10px; height: 10px; border-radius: 3px; display: inline-block; }}
+  .mix {{ font-size: .78rem; color: {TEXT}; line-height: 1.55; }}
+  .mix .dot {{ margin-right: 5px; vertical-align: -1px; }}
+  .mix .sub {{ color: {TEXT_2}; font-size: .72rem; }}
   .feed {{ display: flex; flex-direction: column; gap: 6px; }}
   .card {{ background: {PANEL}; border: 1px solid {GRID}; border-left: 4px solid {GRID};
            border-radius: 9px; padding: 6px 10px; }}
@@ -1302,7 +1413,7 @@ def savings_breakdown(events: pl.DataFrame, upto: dt.date, costs: dict[str, Any]
     act = {t: counts.get(t, 0) for t in ("warn", "cordon", "migrate", "drain")}
     action_spend = {t: n * float(costs["action_cost"][t]) for t, n in act.items()}
     prevented = counts.get("prevented", 0)
-    unplanned = counts.get("surprise", 0) + counts.get("warned_failure", 0)
+    unplanned = unplanned_failures(counts)
     failures = prevented + unplanned
     reactive = failures * f
     residual = prevented * (1 - p) * f

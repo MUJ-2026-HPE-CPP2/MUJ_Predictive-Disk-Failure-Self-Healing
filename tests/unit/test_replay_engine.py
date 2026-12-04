@@ -113,7 +113,7 @@ def test_kpis_match_the_event_log(tmp_path):
     _, events, kpis = _run(tmp_path)
     final = kpis.row(-1, named=True)
     counts = dict(events.group_by("kind").len().iter_rows())
-    for kind in ("prevented", "surprise", "warned_failure", "false_alarm"):
+    for kind in ("prevented", "surprise", "warned_failure", "late_failure", "false_alarm"):
         assert final[kind] == counts.get(kind, 0)
     for tier in ("warn", "cordon", "migrate", "drain"):
         assert final[f"actions_{tier}"] == counts.get(tier, 0)
@@ -176,3 +176,32 @@ def test_an_action_whose_horizon_outlasts_the_data_is_pending_not_a_false_alarm(
     )
     assert kpis.row(-1, named=True)["outcome_pending"] == 0
     assert set(events.filter(pl.col("kind") == "false_alarm")["drive_id"]) == {"D", "E", "F"}
+
+
+def test_a_false_alarm_that_fails_later_is_a_late_failure_not_lost(tmp_path, monkeypatch):
+    # D is cordoned on day 0 and becomes a false alarm on day 2 (2-day horizon); it fails
+    # on day 4. Every real failure is counted once, and the cordon stays a false alarm.
+    monkeypatch.setitem(fx.FAILURES, "D", 4)
+    engine, events, kpis = _run(tmp_path)
+    assert _kinds(events, "D") == ["cordon", "false_alarm", "late_failure"]
+    late = events.filter(pl.col("kind") == "late_failure").row(0, named=True)
+    assert (late["tier"], late["lead_days"], late["date"]) == ("cordon", 4, fx.day(4))
+    assert engine.states[engine.drive_idx["D"]] == STATE_CODES["late_failure"]
+
+    final = kpis.row(-1, named=True)
+    assert final["failures"] == len(fx.FAILURES) == 4
+    assert (final["late_failure"], final["false_alarm"]) == (1, 3)
+    assert final["warned_failure"] == 1  # C only: D was acted on, not just watched
+
+    timeline = cost_timeline(
+        events,
+        engine.dates,
+        failure_cost=4000,
+        p_save=0.9,
+        action_cost=fx.DEMO_CONFIG["costs"]["action_cost"],
+    )
+    assert timeline["reactive"][-1] == pytest.approx(4 * 4000)
+    spend = sum(
+        final[f"actions_{t}"] * c for t, c in fx.DEMO_CONFIG["costs"]["action_cost"].items()
+    )
+    assert timeline["savings"][-1] == pytest.approx(final["prevented"] * 0.9 * 4000 - spend)

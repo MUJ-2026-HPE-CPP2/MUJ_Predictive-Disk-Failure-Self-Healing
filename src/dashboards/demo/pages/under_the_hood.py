@@ -78,13 +78,19 @@ if view.show_model_performance():
 if meta:
     s = meta["summary"]
     st.markdown("### The replay in numbers")
-    cols = st.columns(6)
+    cols = st.columns(7)
     cols[0].metric("Real failures", f"{s['failures']:,}")
     cols[1].metric("Prevented", f"{s['prevented']:,}")
-    cols[2].metric("Warned only", f"{s['warned_failure']:,}")
-    cols[3].metric("No warning", f"{s['surprise']:,}")
-    cols[4].metric("False alarms", f"{s['false_alarm']:,}")
-    cols[5].metric(
+    cols[2].metric(
+        "After a false alarm",
+        f"{s.get('late_failure', 0):,}",
+        help="Acted on, no failure within 30 days (so a false alarm), then failed later: "
+        "an early warning the 30-day horizon does not credit.",
+    )
+    cols[3].metric("Warned only", f"{s['warned_failure']:,}")
+    cols[4].metric("No warning", f"{s['surprise']:,}")
+    cols[5].metric("False alarms", f"{s['false_alarm']:,}")
+    cols[6].metric(
         "Outcome pending",
         f"{s.get('outcome_pending', 0):,}",
         help="Actions near the end of the data whose 30-day outcome is not known yet.",
