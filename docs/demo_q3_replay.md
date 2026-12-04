@@ -68,10 +68,15 @@ and is not new evidence about the model. The first Q4 2026 data is the clean tes
    - **prevented**: the agent had already cordoned, migrated or drained it, so the data was
      safe and the swap is planned. The *warning* (lead time) is the days between the action
      and the failure.
+   - **failed after a false alarm**: the agent had acted on it, but it did not fail within
+     30 days, so the action was already counted as a false alarm; it fails later. An early
+     warning the 30-day horizon does not credit: it costs a full unplanned failure and the
+     action stays a false alarm.
    - **failed after a warning**: the drive was put on watch but never reached an action tier.
    - **unplanned**: the agent had not flagged it at all.
 3. **False alarms resolve.** An action on a drive that has not failed within 30 days (the
-   model's horizon) becomes a false alarm. If the drive fails later, its spotlight says so.
+   model's horizon) becomes a false alarm. If the drive fails later, it lands as a failure
+   after a false alarm (above).
 4. **The agent decides.** That day's scores form the pool: drives at or above the watch line
    that are still serving and have not been acted on. The agent decides them one per cycle,
    highest score first, through the real graph and guardrails. At most `actions_per_day`
@@ -107,7 +112,7 @@ With
 | c(t) | cost of one action of tier t | watch $5, cordon $60, migrate $180, drain $250 |
 | N | failures in the window | |
 | P | failures prevented | |
-| U | unplanned failures (no warning, or a warning that never became an action); N = P + U | |
+| U | unplanned failures (no warning, a warning that never became an action, or a failure after a false alarm); N = P + U | |
 | n(t) | actions of tier t taken | |
 
 the two costs are
@@ -134,12 +139,12 @@ failures the agent got ahead of arrive.
 
 | Term | Calculation | Amount |
 |---|---|---|
-| Replace on failure | 1,003 failures × $4,000 | $4,012,000 |
+| Replace on failure | 1,173 failures × $4,000 | $4,692,000 |
 | With the agent: actions | 5,547 watch × $5 + 3,356 cordon × $60 + 513 migrate × $180 + 116 drain × $250 | $350,435 |
 | With the agent: prevented failures | 421 × (1 − 0.9) × $4,000 | $168,400 |
-| With the agent: unplanned failures | 582 × $4,000 | $2,328,000 |
-| With the agent: total | | $2,846,835 |
-| **Net savings** | $4,012,000 − $2,846,835 | **$1,165,165** |
+| With the agent: unplanned failures | (361 + 94 + 297) = 752 × $4,000 | $3,008,000 |
+| With the agent: total | | $3,526,835 |
+| **Net savings** | $4,692,000 − $3,526,835 | **$1,165,165** |
 
 The same, written the short way: 421 × 0.9 × $4,000 − $350,435 = $1,165,165.
 
@@ -153,8 +158,11 @@ What it rests on:
   failure costs more than $350,435 / (421 × 0.9) ≈ **$925**. Below that, the false alarms
   cost more than the prevented failures save.
 - **False alarms are paid for in full.** 2,747 actions saw no failure within 30 days. Each
-  one's action cost is in the agent's column. 127 of those drives did fail later in the
-  quarter, after the 30 days; they get no credit.
+  one's action cost is in the agent's column. 297 of those drives did fail later in the
+  quarter (198 of them within 60 days of the action); they get no credit and each costs a
+  full unplanned failure. Many are early warnings the 30-day horizon does not count. The
+  data ends on 30 September, so for later actions the 31-60 day window is cut short and
+  the 297 is a lower bound.
 - **Prevented means the data was safe, not that the drive survived.** The drive is still
   replaced. What is saved is the share s of the incident cost: no emergency, no rebuild on
   reduced redundancy.
@@ -188,7 +196,7 @@ observable 30-day outcome; after that it says so instead of showing a figure.
     because a prevented failure is known the day it happens but a false alarm only after 30
     days, so including them would overstate the figure. It first appears on 31 July, at 35%
     on day one's 120 highest-risk drives, and settles at 12% by 30 September.
-  - **Failures caught**: prevented divided by all failures so far, 42% over the quarter.
+  - **Failures caught**: prevented divided by all failures so far, 36% over the quarter.
   - **Awaiting outcome**: drives acted on that have neither failed nor passed 30 days; on
     the last day, the 817 outcome-pending actions.
 
@@ -308,7 +316,7 @@ there.
 | 5 | Optional: **4×**, **▶ Play** for ten seconds, **⏸ Pause** | Late July | Let the map fill with blue (protected) and green (prevented); the pop-ups name each day's prevented and unplanned failures. |
 | 6 | **Next step** | **31 July**, "An honest false alarm" | Be straight about it: most actions are on drives that do not fail within 30 days, 2,747 over the quarter. Open "How the savings are calculated" under the charts: every one of them is paid for. In the sidebar, slide "Cost of an unplanned failure" down to $1,000: the savings almost vanish (+$28k; break-even is about $925). At $750 the agent costs more than it saves. Put it back to $4,000. |
 | 7 | **Next step**, then **🔎 Open spotlight** | **1 August**, "Spotted 30 days early" | The spotlight opens on this drive (first in the sidebar's featured list): its risk score crossing the action lines, the agent's migrate on 2 July, the failure a month later, its SMART counters. |
-| 8 | **8×**, then **Next step** | Plays to **30 September** (about 8 s); "The quarter in review" opens as a dialog | "421 of 1,003 real failures, 42%, never became an incident, with 13 days' warning on average. Net, at these costs, $1.17M less than replacing drives after they fail." The 817 September actions are still waiting for their 30-day outcome, so they count as neither hits nor false alarms. Close with ✕ or Esc; the "The quarter in review" button reopens it. |
+| 8 | **8×**, then **Next step** | Plays to **30 September** (about 8 s); "The quarter in review" opens as a dialog | "421 of 1,173 real failures, 36%, never became an incident, with 13 days' warning on average. Net, at these costs, $1.17M less than replacing drives after they fail." The 817 September actions are still waiting for their 30-day outcome, so they count as neither hits nor false alarms. Close with ✕ or Esc; the "The quarter in review" button reopens it. |
 
 At 2× the plays in steps 6 and 8 take about 11 s and 30 s; raise the speed first if you would
 rather not wait.
@@ -326,7 +334,7 @@ line to the test-access log.
 | Was the model trained on this quarter? | No. It was frozen on data before 1 July; 1–16 July is the embargo gap and 17 July – 31 August the test split. But this quarter has been looked at during development, so the replay demonstrates the system rather than proving it; the clean test is Q4 2026. |
 | Where do the dollar figures come from? | Assumptions, not measurements: the sidebar's failure cost, share saved and cost per action. The ⓘ on Net savings and "How the savings are calculated" show every term. The agent comes out ahead whenever an unplanned failure costs more than about $925. |
 | Why so many false alarms? | Drive failures are rare, so even a good model flags many drives that survive the next 30 days. A false alarm costs a planned action ($5–$250); a prevented failure saves $3,600. Every one is in the cost. |
-| Why only 42%? | Capacity (120 actions a day), failures that give little or no warning in their SMART data (361 had none at all), and warnings that never reached an action tier (221). |
+| Why only 36%? | Failures that give no warning in their SMART data (361 never crossed the watch line), actions taken too early for the 30-day horizon (297 drives acted on failed 31-89 days later, 198 within 60 days), warnings that never reached an action tier (94), and capacity (120 actions a day). |
 | What does a person still do? | Approve what a guardrail stops: a second drain at once, a risk to data redundancy, low confidence in the data. 90 approvals in the quarter; in the replay a simulated operator approves them the next morning. On Live agent you are the operator. |
 | What is "outcome pending"? | The data ends on 30 September, so an action taken in September has not had its 30 days yet. Counting those as false alarms would understate the agent; counting them as hits would overstate it. |
 | How accurate is the model? | Switch on "Show precision / recall" in the sidebar: the model's daily precision and recall per tier (to 31 August, the last day with a known outcome) and the agent's hit rate. Higher tiers are more precise and catch less. |

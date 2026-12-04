@@ -102,7 +102,7 @@ def quarter_summary() -> None:
         st.metric("Failures prevented", f"{kpis['prevented']:,}", border=True)
         st.metric(
             "Unplanned failures",
-            f"{kpis['surprise'] + kpis['warned_failure']:,}",
+            f"{c.unplanned_failures(kpis):,}",
             border=True,
         )
         st.metric("Average warning", f"{kpis['avg_lead_days'] or 0:.1f} days", border=True)

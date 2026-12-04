@@ -846,8 +846,8 @@ streamlit run src/dashboards/app.py
 A separate Streamlit app replays the whole of Q3 2026 (1 July – 30 September) one day at a
 time. The frozen model scores every reporting drive each day; the real agent and guardrails
 act on a simulated fleet laid out the way Backblaze racks it (data center, vault, pod); and
-every real failure lands on its recorded date as prevented, failed after a warning, or
-unplanned. The execution is simulated and the costs are assumptions you can change in the app.
+every real failure lands on its recorded date as prevented, failed after a false alarm,
+failed after a warning, or unplanned. The execution is simulated and the costs are assumptions you can change in the app.
 
 | Page | What it shows |
 |---|---|
@@ -855,8 +855,9 @@ unplanned. The execution is simulated and the costs are assumptions you can chan
 | **Live agent** | The same engine stepped one day per click, with you approving or declining what the guardrails stop |
 | **Under the hood** | The replay in numbers, the guardrail rules, the caveats |
 
-Over the quarter, at the default cost assumptions: 421 of 1,003 real failures (42%) prevented,
-with about 13 days' warning on average; 2,747 false alarms, all paid for; net savings of
+Over the quarter, at the default cost assumptions: 421 of 1,173 real failures (36%) prevented,
+with about 13 days' warning on average; 2,747 false alarms, all paid for (297 of those drives
+failed later, after the 30 days); net savings of
 \$1,165,165 against replacing drives after they fail. The agent comes out ahead whenever an
 unplanned failure costs more than about \$925. Actions in September whose 30-day outcome is
 not known yet (817) count as neither hits nor false alarms. This quarter was examined during

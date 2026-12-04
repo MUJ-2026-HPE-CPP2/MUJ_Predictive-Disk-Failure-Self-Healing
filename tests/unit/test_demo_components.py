@@ -391,3 +391,34 @@ def test_fleet_hover_chart_puts_the_map_behind_hover_targets(bundle_dir):
     assert background["mark"]["type"] == "image" and background["mark"]["tooltip"] is None
     assert background["encoding"]["x"]["scale"]["domain"] == [0, image.size[0]]
     assert [t["title"] for t in targets["encoding"]["tooltip"]][3] == "risk score"
+
+
+def test_failure_mix_counts_each_real_failure_once_and_up_to_the_day(tmp_path):
+    import datetime as dt
+
+    import polars as pl
+
+    from src.dashboards.demo import components as c
+
+    d0 = dt.date(2026, 7, 1)
+    events = pl.DataFrame(
+        {
+            "date": [d0, d0, d0 + dt.timedelta(days=1), d0 + dt.timedelta(days=2), d0],
+            "kind": ["prevented", "surprise", "late_failure", "warned_failure", "cordon"],
+            "after_window": [False, False, False, False, False],
+        }
+    )
+    assert c.failure_mix(events, d0) == {
+        "surprise": 1,
+        "prevented": 1,
+        "late_failure": 0,
+        "warned_failure": 0,
+    }
+    mix = c.failure_mix(events, d0 + dt.timedelta(days=2))
+    assert sum(mix.values()) == 4
+    c.failure_mix_chart(mix).to_dict()  # renders
+    legend = c.failure_mix_html(mix)
+    assert "Flagged" in legend and "<b>3</b>" in legend
+    empty = c.failure_mix(events.head(0), d0)
+    c.failure_mix_chart(empty).to_dict()
+    assert "<b>0</b>" in c.failure_mix_html(empty)

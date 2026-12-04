@@ -100,7 +100,8 @@ def _git_sha() -> str | None:
 def pick_spotlights(events: pl.DataFrame, n: int) -> list[dict[str, Any]]:
     """Drives worth opening in front of an audience, each with why: the longest and the
     earliest-in-window prevented failures, prevented failures of each action tier, a
-    warned-only failure, a surprise, a false alarm, an approved review. No drive twice."""
+    warned-only failure, a surprise, a false alarm, a false alarm that failed later, an
+    approved review. No drive twice."""
     chosen: list[dict[str, Any]] = []
     seen: set[str] = set()
 
@@ -131,6 +132,10 @@ def pick_spotlights(events: pl.DataFrame, n: int) -> list[dict[str, Any]]:
         "warned, but never escalated before failing",
     )
     take(events.filter(pl.col("kind") == "false_alarm").sort("date"), "a false alarm")
+    take(
+        events.filter(pl.col("kind") == "late_failure").sort("lead_days"),
+        "a false alarm at 30 days that failed soon after",
+    )
     take(events.filter(pl.col("kind") == "surprise").sort("date"), "a failure with no warning")
     take(prevented.sort("lead_days", descending=True), "another early catch", n)
     return chosen
@@ -284,6 +289,7 @@ def record(
                 prevented=k["prevented"],
                 surprise=k["surprise"],
                 warned_failure=k["warned_failure"],
+                late_failure=k["late_failure"],
                 false_alarm=k["false_alarm"],
                 deferred=k["deferred"],
                 reviews_pending=k["reviews_pending"],
@@ -344,6 +350,7 @@ def record(
             "prevented": final["prevented"],
             "warned_failure": final["warned_failure"],
             "surprise": final["surprise"],
+            "late_failure": final["late_failure"],
             "false_alarm": final["false_alarm"],
             "outcome_pending": final.get("outcome_pending", 0),
             "savings_at_default_costs": float(timeline["savings"][-1]),
@@ -389,7 +396,8 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"replay {dates[0]}..{dates[-1]}: {final['failures']} failures, "
         f"{final['prevented']} prevented, {final['warned_failure']} warned only, "
-        f"{final['surprise']} surprises, {final['false_alarm']} false alarms; "
+        f"{final['surprise']} surprises, {final['late_failure']} failed after a false alarm, "
+        f"{final['false_alarm']} false alarms; "
         f"savings at the default assumptions ${final['savings_at_default_costs']:,.0f}"
     )
     print(f"written to {args.out}")

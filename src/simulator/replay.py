@@ -77,7 +77,11 @@ STATE_CODES = {
     "surprise": 8,
     "false_alarm": 9,
     "declined": 10,
+    "late_failure": 11,
 }
+
+#: Event kinds that are a failure landing; every real failure in the window is exactly one.
+FAILURE_KINDS = ("prevented", "warned_failure", "surprise", "late_failure")
 
 #: Event kinds the engine writes, in the order a day produces them.
 EVENT_KINDS = (
@@ -87,6 +91,7 @@ EVENT_KINDS = (
     "prevented",
     "warned_failure",
     "surprise",
+    "late_failure",
     "false_alarm",
     "warn",
     "cordon",
@@ -183,6 +188,7 @@ class _Counters:
     prevented: int = 0
     warned_failure: int = 0
     surprise: int = 0
+    late_failure: int = 0
     false_alarm: int = 0
     pending: int = 0
     lead_days: list[int] = field(default_factory=list)
@@ -445,6 +451,25 @@ class ReplayEngine:
                 self._set_state(drive_id, "prevented")
                 events.append(
                     self._event(day, kind, drive_id, tier=tier, lead_days=lead, detail=detail)
+                )
+            elif acted is not None:
+                # Acted on, no failure within the horizon (already a false alarm), and it
+                # fails now: an early warning the horizon does not credit. It costs a full
+                # unplanned failure, and its action stays a false alarm.
+                acted_on, tier = acted
+                self.counters.late_failure += 1
+                self._set_state(drive_id, "late_failure")
+                events.append(
+                    self._event(
+                        day,
+                        "late_failure",
+                        drive_id,
+                        tier=tier,
+                        lead_days=(day - acted_on).days,
+                        detail=f"{tier} on {acted_on:%b %d} counted as a false alarm (no "
+                        f"failure within {self.settings.outcome_days} days); failed "
+                        f"{(day - acted_on).days} days after it",
+                    )
                 )
             elif drive_id in self.warned:
                 warned_on = self.warned[drive_id]
@@ -756,7 +781,7 @@ class ReplayEngine:
 
     def _kpis(self, day: dt.date, *, fleet: int, above: int, deferred: int) -> dict[str, Any]:
         c = self.counters
-        failures = c.prevented + c.warned_failure + c.surprise
+        failures = c.prevented + c.warned_failure + c.surprise + c.late_failure
         lead = c.lead_days
         return {
             "date": day,
@@ -767,6 +792,7 @@ class ReplayEngine:
             "prevented": c.prevented,
             "warned_failure": c.warned_failure,
             "surprise": c.surprise,
+            "late_failure": c.late_failure,
             "false_alarm": c.false_alarm,
             "outcome_pending": c.pending,
             "avg_lead_days": float(np.mean(lead)) if lead else None,
@@ -897,7 +923,7 @@ def cost_timeline(
 
     Reactive: every failure costs `failure_cost`. Agent: each action costs its tier's
     `action_cost` when taken; a failure the agent prevented costs
-    `(1 - p_save) * failure_cost`; a warned or surprise failure costs `failure_cost`.
+    `(1 - p_save) * failure_cost`; a warned, surprise or late failure costs `failure_cost`.
     So a prevented failure is worth `p_save * failure_cost - action_cost` and a false
     alarm costs its action, as in src/models/threshold.py `cost_ratios_from_costs`.
     Events marked `after_window` are dated the last day."""
@@ -915,7 +941,7 @@ def cost_timeline(
         .agg(pl.col("cost").sum().alias("action_cost"))
     )
     fails = (
-        ev.filter(pl.col("kind").is_in(["prevented", "warned_failure", "surprise"]))
+        ev.filter(pl.col("kind").is_in(list(FAILURE_KINDS)))
         .with_columns(
             pl.when(pl.col("kind") == "prevented")
             .then((1 - p_save) * failure_cost)
