@@ -349,6 +349,20 @@ line to the test-access log.
 | A sidebar value was changed by accident | Reload the page: everything returns to the defaults in `configs/demo.yaml`. |
 | An error after the code was changed | Restart the app (Ctrl+C, then `make demo-q3-app`): a running Streamlit server reloads the pages but not always the modules they import. |
 
+## Taking the demo to another computer
+
+`make demo-q3-package` writes `dist/q3-replay-demo-<sha>.tgz` (about 7 MB): the recorded replay
+(`data/demo/q3_replay/`), the app's code, configs and figures from HEAD (`git archive`, so commit
+first), `uv.lock`, a launcher and `INSTALL.md`. On the other computer, with
+[uv](https://docs.astral.sh/uv/) installed and internet for the first install:
+
+    tar xzf q3-replay-demo-*.tgz && cd q3-replay-demo-*
+    ./run_demo.sh            # installs the environment the first time (~3 GB), then serves :8501
+
+It needs no Backblaze data and logs no test access. It has the "Q3 replay" and "Under the hood"
+pages; "Live agent" is left out (it needs the daily score cache and the gold features) and is
+hidden when its score cache is missing. `ARGS=<rev>` packages another commit.
+
 ## Files
 
 | File | Role |

@@ -59,3 +59,6 @@ data/audit/*.sqlite*
 # The sweep job's reports and lock (make sweep): operational output every 15 minutes, not
 # evidence. Summaries that matter go in the runbook.
 data/audit/sweep/
+
+# Packaged demo tarballs (make demo-q3-package)
+dist/
