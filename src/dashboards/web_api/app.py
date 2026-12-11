@@ -17,6 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from src.dashboards.web_api.flow import flow_day
 from src.dashboards.web_api.service import ReplayService
 
 STATIC_DIR = Path(os.environ.get("WEB_STATIC_DIR", "web/dist"))
@@ -106,6 +107,11 @@ def create_app(
         drain: float | None = None,
     ) -> dict[str, Any]:
         return svc.results(day(i), costs(failure_cost, p_save, warn, cordon, migrate, drain))
+
+    @app.get("/api/flow/{i}")
+    def flow(i: str) -> dict[str, Any]:
+        """One day as the workflow canvas plays it (src/dashboards/web_api/flow.py)."""
+        return flow_day(svc, day(i))
 
     @app.get("/api/model")
     def model() -> dict[str, Any]:

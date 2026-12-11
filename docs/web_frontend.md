@@ -1,15 +1,18 @@
-# The web frontend for the replay demo
+# The web frontend for the replay demo: a workflow canvas
 
-A presentation front end for the recorded Q3 replay (`docs/demo_q3_replay.md`): the same
-recording the Streamlit app plays, shown as a React app with a fleet view, an animated
-pipeline and a results panel. It runs on the **same engine and the same data**, so every
-number matches the Streamlit app for the same recording and cost assumptions.
+The recorded Q3 replay (`docs/demo_q3_replay.md`), shown as an automation workflow in the style
+of n8n: the daily SMART telemetry flows through the feature builder, the failure model and the
+risk filter into the agent's loop, and out to an outcome ledger. Press **Execute workflow** and
+each replayed day runs through the canvas: data moves along the edges with item counts, nodes
+light up as they run, and the agent loop takes one at-risk drive per cycle (observe → analyze →
+plan → guardrails → execute or human approval → verify → back to observe). It runs on the **same
+engine and the same recording** as the Streamlit app, so every number matches.
 
 | Part | Where | What it does |
 |---|---|---|
-| Backend | `src/dashboards/web_api/` (`service.py`, `app.py`) | A small read-only FastAPI app over one recorded replay folder. It also serves the built frontend. |
-| Frontend | `web/` (React, Vite, TypeScript) | Built once to `web/dist/` and served by the backend, so the demo runs with one command. |
-| Tests | `tests/unit/test_web_api.py` | The API's figures against the engine's functions, on the tiny test recording. |
+| Backend | `src/dashboards/web_api/` (`service.py`, `flow.py`, `app.py`) | A small read-only FastAPI app over one recorded replay folder. `flow.py` turns one recorded day into what each node received and emitted. It also serves the built frontend. |
+| Frontend | `web/` (React, Vite, TypeScript, React Flow) | Built once to `web/dist/` and served by the backend, so the demo runs with one command. |
+| Tests | `tests/unit/test_web_api.py` | The API's figures against the engine's own, on the tiny test recording. |
 
 ## Running it
 
@@ -41,41 +44,37 @@ make web-demo BUNDLE=q3-replay-demo-<sha>/data/demo/q3_replay
 ```
 
 Nothing else changes. The app detects the unit-test recording (scorer `test_scorer`, or fewer
-than 100 drives) and then shows a **SAMPLE DATA** badge and says so in the footer. With the
-real recording, the badge is gone.
+than 100 drives) and then shows a **SAMPLE DATA** badge in the top bar. With the real
+recording, the badge is gone.
 
-`SCORES` is optional. With the daily score cache (`make demo-q3-scores`), hovering or opening
-any drive also shows that day's SMART counters. Without it, only the featured (spotlight)
-drives carry counters, because the packaged recording keeps them for those drives alone.
+`SCORES` is optional. With the daily score cache (`make demo-q3-scores`), the telemetry node
+shows each drive's SMART counters and the model node shows every drive's score, including those
+below the watch line. Without it, those nodes say so and show what the recording has: the
+counts, and the scores at or above the watch line.
 
 ## What is on screen
 
-- **Fleet.** Every drive as one cell, grouped by datacenter, then vault (20 storage pods), then
-  pod (60 drive slots): Backblaze's own layout, from the recording's `drives.parquet`. Colours
-  are the engine's display states (`states.npy`): healthy, on watch, needs approval, protected
-  (cordoned, migrated or drained), prevented, failed after a warning, unplanned, failed after a
-  false alarm, false alarm. A drive the agent has not touched but that scores at or above the
-  watch line glows amber by risk level (the same rule as the Streamlit map). Today's events
-  pulse. Click a datacenter to zoom in. Hover a drive for its model, place, risk score, level,
-  state and today's events. Click it to open it and trace it through the pipeline.
-- **Playback.** Play or pause, day by day, story moment by moment (the recording's tour), speed
-  (1×, 2×, 4× or 8× days a second) and a date scrubber with the story moments marked. The space
-  bar plays or pauses, and the arrow keys step. The URL keeps the view, day, drive and baseline,
-  so a link opens the same screen.
-- **Pipeline.** SMART telemetry → features → frozen model → decision → guardrails → action →
-  outcome, with each stage's count for the day. Click a stage for details: the 10 SMART
-  attributes (`configs/features.yaml`), the model card (`model.json`), the cut-offs, the
-  guardrail rules (`configs/guardrails.yaml`) and the stops so far, the action ladder, and the
-  failure mix. With a drive selected, every stage shows that drive's path on that day. Each
-  panel names its source.
-- **Results.** Failures prevented, unplanned failures, false alarms, average warning, net
-  savings and human approvals; the failure-mix donut; cumulative cost against replacing on
-  failure; net savings over time; the savings worked through; and the cost assumptions, which
-  you can change with sliders.
-- **Replace on failure (toggle).** The same fleet and the same real failures with no
-  prediction: every failure is unplanned at full cost. This is the engine's own reactive
-  baseline (`cost_timeline`'s `reactive` column). A simple-rule baseline, such as "act when
-  SMART 5 rises", is not in the recording, so it is not offered.
+- **The canvas.** Left to right: *Daily SMART telemetry* (the trigger, one run per day) →
+  *Feature builder* (10 SMART counters → 246 features, `configs/features.yaml`) → *Failure
+  model* (the recording's scorer) → *Risk filter*, an IF node: healthy drives go to *No action*,
+  drives at or above the watch line go to the *Agent loop*. The loop is a sub-workflow drawn as
+  a ring, named after `src/agent/graph.py`: *Observe* (monitor) → *Analyze* → *Plan action*
+  (score → watch, cordon, migrate or drain) → *Guardrails*, an IF node (allowed → *Execute
+  action*; blocked → *Human approval*) → *Verify outcome* (validate) → back to *Observe* for the
+  next drive. *Verify outcome* feeds the *Outcome ledger* (prevented, unplanned, false alarms,
+  net savings). A second edge from the telemetry carries the real failures that land that day
+  straight to the ledger. Pan, zoom, minimap and zoom controls work as in any React Flow canvas.
+- **Running it.** *Execute workflow* runs the day on the scrubber. *Play* runs every day from
+  there to the end; *Step* advances one step; speed is 0.5× to 4×. When guardrails send a drive
+  to a person, playback stops on *Human approval* with a banner (switch off *Pause on
+  approval* to keep going). The next day starts by settling that request (approved → *Execute
+  action*), as the engine does.
+- **Inspector.** Click a node for its INPUT and OUTPUT on the current day, as a table or JSON:
+  the telemetry rows, the feature families, the scores, the at-risk and healthy branches, every
+  agent cycle with its route and the guardrail rules that stopped it, the actions taken, the
+  approvals, and the ledger's running totals. Each node names its source.
+- **Executions log.** Every step of the run, in order, with the replayed date and the agent's
+  clock. Click a row to open its node.
 
 ## Where the numbers come from
 
@@ -84,31 +83,50 @@ computes nothing new:
 
 | Figure | From |
 |---|---|
-| Per-day KPIs (prevented, unplanned, false alarms, warning, approvals) | `days.parquet`, the engine's recorded rows; unplanned = `components.unplanned_failures` |
-| Net savings, cost curves, reactive cost | `components.costs_of` → `src/simulator/replay.py` `cost_timeline` |
-| Savings breakdown | `components.savings_breakdown` |
-| Failure mix | `components.failure_mix` |
-| Decision feed text | `components.feed_items`; event rings `components.highlight_events` |
-| Agent hit rate | `components.agent_hit_rate` |
-| Drive states and risk | `states.npy`, `risk.parquet` |
-| Model card | `model.json`; a recording without one gets the frozen scorer described from the repo by `src/simulator/scorer_card.py` `describe_scorer` (no top features, because their names need the gold table) |
+| Per-day counts (drives scored, at risk, waiting for capacity, approvals pending) | `days.parquet`, the engine's recorded rows (`fleet`, `above`, `deferred`, `reviews_pending`) |
+| Agent cycles: drive, score, plan, route, guardrail rules, action text | `events.parquet`: `warn`, `cordon`, `migrate`, `drain`, `review_requested` for decisions; `review_approved` / `rejected` / `expired` for settled requests |
+| Outcomes that land on a day | `events.parquet`: `prevented`, `warned_failure`, `surprise`, `late_failure`, `false_alarm` |
+| Scores at or above the watch line | `risk.parquet` |
+| Running totals: prevented, unplanned, false alarms, warning | `days.parquet`; unplanned = `components.unplanned_failures` |
+| Net savings, cost with and without the agent | `components.costs_of` → `src/simulator/replay.py` `cost_timeline` |
+| Guardrail rules | `configs/guardrails.yaml` |
+| SMART counters and features | `configs/features.yaml`, `src/preprocess/smart_mapping.py`; per-drive values from the score cache when given |
+| Model card | `model.json`; a recording without one gets the frozen scorer described from the repo by `src/simulator/scorer_card.py` `describe_scorer` |
+
+The older endpoints (`/api/day`, `/api/topology`, `/api/results`, `/api/drive`, ...) are still
+there and tested; the canvas uses `/api/meta`, `/api/flow/{day}`, `/api/model` and
+`/api/guardrails/{day}`.
 
 `tests/unit/test_web_api.py` checks that the API's savings equal `cost_timeline`,
 `savings_breakdown` and the recording's own `meta.json` summary, with the default costs and
 with changed ones.
 
-What the frontend works out for itself is presentation only: the grid layout, the colour
-blend for at-risk drives, and the story caption (the same rule as
-`components.story_slot_html`: the moment stepped to, else the latest within 4 days, else the
-next one).
+### Order and timing
+
+The recording keeps what happened, not how long each step took. The canvas plays a day in the
+engine's order: settled approvals first, then real failures landing, then one agent cycle per
+drive, highest score first (`ReplayEngine._run_agent`), then the outcomes. The times in the
+cycles and the log are the engine's **simulated clock** (00:00 plus 12 minutes per action
+already taken that day, the clock the guardrails see), not measured durations. The animation
+speed, the packets on the edges and the layout are presentation only. On a busy day the first
+8 cycles play one by one and the rest are shown as one summary step with their counts.
 
 ## What it does not do
 
 - **It is read-only.** No writes to the recording, the score cache or `data/audit/`. It never
   scores data, so it adds no line to `data/audit/test_access_log.jsonl`. The tests fail if it
   tries to.
-- **No live agent.** The Streamlit "Live agent" page steps the engine with a person approving
-  actions. That needs the daily score cache and the gold features, so it stays in Streamlit.
+- **No live agent.** The canvas replays the recorded run; it does not run the agent again. The
+  Streamlit "Live agent" page, where a person approves actions, needs the daily score cache and
+  the gold features, so it stays in Streamlit.
+- **Feature values.** The 246 feature values are computed in the gold feature table and are not
+  in the recording. The feature node shows the counters they are built from (from the score
+  cache when given).
+- **Post-action checks.** The engine runs them (data integrity, service continuity, quorum after
+  a drain), but the recording keeps only the finished action, so *Verify outcome* shows the
+  action as recorded rather than each check's result.
+- **No replace step.** The engine's actions are watch, cordon, migrate and drain. Swapping a
+  failed drive is part of its outcome, not a separate action.
 - **Risk below the watch line.** The recording keeps scores only at or above the watch line
   (`risk.parquet`). Below it, a drive's exact score is shown only when the score cache is
   available.

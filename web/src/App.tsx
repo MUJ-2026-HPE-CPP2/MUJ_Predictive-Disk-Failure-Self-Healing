@@ -1,306 +1,412 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, fmtDate, money, n } from "./api";
-import type { Costs, Day, DriveDetail, Guardrails, Meta, ModelInfo, Results, Timeline, Topology, Tour } from "./types";
-import FleetMap from "./components/FleetMap";
-import Feed from "./components/Feed";
-import PipelineView from "./components/PipelineView";
-import ResultsView from "./components/ResultsView";
-import DriveDrawer from "./components/DriveDrawer";
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  MarkerType,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  useEdgesState,
+  useNodesState,
+  useReactFlow,
+  type Edge,
+  type Node,
+} from "@xyflow/react";
+import { ChevronLeft, ChevronRight, FlaskConical, Pause, Play, SkipForward, Workflow } from "lucide-react";
+import { api, fmtDate, money } from "./api";
+import type { Flow, Guardrails, Meta, ModelInfo } from "./types";
+import { initialEdges, initialNodes, type CardData, type EdgeData, type NodeId } from "./flow/graph";
+import { nodeTypes } from "./flow/nodes";
+import { edgeTypes } from "./flow/edges";
+import { buildDay, type LogEntry, type Step } from "./flow/player";
+import { panelFor } from "./inspector";
+import { Inspector } from "./ui/Inspector";
+import { ExecLog } from "./ui/ExecLog";
 
-type View = "fleet" | "pipeline" | "results";
-const SPEEDS = [1, 2, 4, 8];
-const LINGER_DAYS = 4; // components.story_slot_html
+type Phase = "idle" | "running" | "paused" | "waiting" | "done";
+const LOOP_EDGES = new Set(["monitor-analyze", "analyze-plan", "plan-guardrails", "guardrails-execute", "execute-validate", "human-execute"]);
+const SPEEDS = [0.5, 1, 2, 4] as const;
+const PER_DAY = 8;
+const FIT = { padding: { top: "28px", left: "36px", right: "36px", bottom: "104px" } } as const;
 
-function initialParams() {
-  const p = new URLSearchParams(window.location.search);
+function idleText(meta: Meta, f: Flow | null): Partial<Record<NodeId, string>> {
+  const th = meta.thresholds;
+  const apd = meta.settings?.actions_per_day as number | undefined;
   return {
-    view: (p.get("view") as View) || "fleet",
-    day: p.get("day") ? Number(p.get("day")) : 0,
-    drive: p.get("drive"),
-    baseline: p.get("baseline") === "1",
+    telemetry: f ? `Next run · ${fmtDate(f.date, { month: "short", day: "numeric", year: "numeric" })}` : "Daily",
+    features: "6 error + 4 context counters",
+    model: `Scorer: ${meta.scorer}`,
+    filter: `Watch line ${th.warn.toFixed(3)}`,
+    noaction: "Scored again tomorrow",
+    monitor: "Highest risk first",
+    analyze: "One drive per cycle",
+    plan: `Cordon ${th.cordon.toFixed(2)} · migrate ${th.migrate.toFixed(2)} · drain ${th.drain.toFixed(2)}`,
+    guardrails: "Safety > operational > efficiency",
+    execute: apd ? `Up to ${apd} actions a day` : "One action per drive",
+    human: "Decided the next morning",
+    validate: "Then the next drive",
+    ledger: "Totals appear after a run",
   };
 }
 
-export default function App() {
-  const init = useMemo(initialParams, []);
+function Canvas() {
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [topo, setTopo] = useState<Topology | null>(null);
   const [model, setModel] = useState<ModelInfo | null>(null);
+  const [rails, setRails] = useState<Guardrails | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [view, setView] = useState<View>(init.view);
-  const [dayIdx, setDayIdx] = useState(init.day);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(2);
-  const [day, setDay] = useState<Day | null>(null);
-  const [states, setStates] = useState<Uint8Array | null>(null);
-  const [baseline, setBaseline] = useState(init.baseline);
-  const [costs, setCosts] = useState<Costs | null>(null);
-  const [timeline, setTimeline] = useState<Timeline | null>(null);
-  const [results, setResults] = useState<Results | null>(null);
-  const [guard, setGuard] = useState<Guardrails | null>(null);
-  const [selId, setSelId] = useState<string | null>(init.drive);
-  const [drive, setDrive] = useState<DriveDetail | null>(null);
-  const [drawer, setDrawer] = useState(!!init.drive);
-  const [moment, setMoment] = useState<number | null>(null);
-  const [toasts, setToasts] = useState<{ id: number; icon: string; text: string }[]>([]);
-  const cache = useRef(new Map<number, Promise<[Day, Uint8Array]>>());
-  const lastShown = useRef(-1);
+  const [day, setDay] = useState(0);
+  const [flow, setFlow] = useState<Flow | null>(null);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [ptr, setPtr] = useState(0);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [playAll, setPlayAll] = useState(false);
+  const [speed, setSpeed] = useState<number>(1);
+  const [pauseOnHuman, setPauseOnHuman] = useState(true);
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const [logOpen, setLogOpen] = useState(false);
+  const [sel, setSel] = useState<NodeId | null>(null);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>(initialNodes());
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initialEdges());
+  const rf = useReactFlow();
+  useEffect(() => {
+    const t = setTimeout(() => void rf.fitView({ ...FIT, duration: 350 }), 60);
+    return () => clearTimeout(t);
+  }, [logOpen, rf]);
+  const seq = useRef(0);
+  const pulse = useRef(0);
+  const cache = useRef(new Map<number, Flow>());
 
   useEffect(() => {
-    Promise.all([api.meta(), api.topology()])
-      .then(([m, t]) => { setMeta(m); setTopo(t); setCosts(m.costs); })
-      .catch((e) => setErr(String(e)));
-    api.model().then(setModel).catch(() => undefined);
+    api.meta().then(setMeta).catch((e) => setErr(String(e)));
+    api.model().then(setModel).catch(() => setModel(null));
   }, []);
 
-  const nDays = meta?.dates.length ?? 0;
-  const load = useCallback((i: number) => {
-    let p = cache.current.get(i);
-    if (!p) {
-      p = Promise.all([api.day(i), api.states(i)]);
-      cache.current.set(i, p);
-      p.catch(() => cache.current.delete(i));
-    }
-    return p;
+  const getFlow = useCallback(async (i: number) => {
+    const hit = cache.current.get(i);
+    if (hit) return hit;
+    const f = await api.flow(i);
+    cache.current.set(i, f);
+    return f;
   }, []);
+
+  const resetCanvas = useCallback(
+    (m: Meta, f: Flow) => {
+      const idle = idleText(m, f);
+      setNodes((ns) =>
+        ns.map((n) =>
+          n.type === "group"
+            ? { ...n, data: { ...n.data, active: false, cycle: undefined } }
+            : { ...n, data: { ...(n.data as CardData), status: "idle", detail: undefined, badge: undefined, stats: undefined, idle: idle[n.id as NodeId], showPorts: true } },
+        ),
+      );
+      setEdges((es) => es.map((e) => ({ ...e, data: { variant: (e.data as EdgeData)?.variant } })));
+    },
+    [setNodes, setEdges],
+  );
+
+  const loadDay = useCallback(
+    async (i: number) => {
+      if (!meta) return null;
+      const f = await getFlow(i);
+      setDay(i);
+      setFlow(f);
+      setSteps(buildDay(f, PER_DAY));
+      setPtr(0);
+      resetCanvas(meta, f);
+      api.guardrails(i).then(setRails).catch(() => null);
+      return f;
+    },
+    [meta, getFlow, resetCanvas],
+  );
 
   useEffect(() => {
-    if (!meta) return;
-    let live = true;
-    load(dayIdx).then(([d, s]) => {
-      if (!live) return;
-      setDay(d);
-      setStates(s);
-      if (lastShown.current >= 0 && dayIdx === lastShown.current + 1 && d.toasts.length && !baseline) {
-        const id = Date.now();
-        setToasts((t) => [...t.slice(-2), ...d.toasts.map((x, k) => ({ id: id + k, ...x }))]);
-        setTimeout(() => setToasts((t) => t.filter((x) => x.id < id)), 3200);
+    if (meta) void loadDay(0);
+  }, [meta, loadDay]);
+
+  const apply = useCallback(
+    (st: Step, f: Flow) => {
+      pulse.current += 1;
+      const p = pulse.current;
+      setNodes((ns) =>
+        ns.map((n) => {
+          if (n.type === "group") {
+            return { ...n, data: { ...n.data, active: !!st.cycle, cycle: st.cycle ? (st.cycle.drive ? `Cycle ${st.cycle.index} of ${st.cycle.total} · drive ${st.cycle.drive}` : `${st.cycle.total} cycles`) : (n.data as { cycle?: string }).cycle } };
+          }
+          const d = n.data as CardData;
+          const patch = st.nodes[n.id as NodeId];
+          let next: CardData = d.showPorts ? { ...d, showPorts: false } : d;
+          if (patch) next = { ...next, ...patch };
+          else if (d.status === "running") next = { ...next, status: "success" };
+          if (n.id === "ledger" && st.ledger) {
+            const L = st.ledger;
+            next = {
+              ...next,
+              stats: [
+                { label: "prevented", value: String(L.prevented), tone: "ok" },
+                { label: "unplanned", value: String(L.unplanned), tone: L.unplanned ? "bad" : undefined },
+                { label: "false alarms", value: String(L.false_alarms), tone: L.false_alarms ? "warn" : undefined },
+                { label: "net savings", value: money(L.net_savings), tone: "accent" },
+              ],
+            };
+          }
+          return next === d ? n : { ...n, data: next };
+        }),
+      );
+      setEdges((es) =>
+        es.map((e) => {
+          const d = (e.data ?? {}) as EdgeData;
+          const patch = st.edges[e.id];
+          const clear = st.newCycle && LOOP_EDGES.has(e.id) && !patch;
+          if (!patch && !d.active && !clear) return e;
+          const next: EdgeData = clear ? { variant: d.variant } : { ...d, active: false, ...(patch ?? {}) };
+          if (patch?.active) next.pulse = p;
+          return { ...e, data: next, zIndex: next.active ? 5 : 0 };
+        }),
+      );
+      if (st.log) {
+        seq.current += 1;
+        const entry: LogEntry = { ...st.log, seq: seq.current, date: f.date };
+        setLog((l) => (l.length > 3000 ? [...l.slice(-2500), entry] : [...l, entry]));
       }
-      lastShown.current = dayIdx;
-    }).catch((e) => setErr(String(e)));
-    for (let k = 1; k <= 3; k++) if (dayIdx + k < nDays) load(dayIdx + k);
-    return () => { live = false; };
-  }, [dayIdx, meta, load, nDays, baseline]);
+    },
+    [setNodes, setEdges],
+  );
 
+  // playback clock
   useEffect(() => {
-    if (!meta || !costs) return;
-    const t = setTimeout(() => api.timeline(costs).then(setTimeline).catch(() => undefined), 120);
+    if (phase !== "running" || !flow || !meta) return;
+    if (ptr >= steps.length) {
+      const wait = setTimeout(() => {
+        if (playAll && day < meta.dates.length - 1) {
+          void loadDay(day + 1);
+        } else {
+          setPhase("done");
+          setPlayAll(false);
+        }
+      }, (steps[steps.length - 1]?.ms ?? 300) / speed);
+      return () => clearTimeout(wait);
+    }
+    const delay = ptr === 0 ? 220 : steps[ptr - 1].ms / speed;
+    const t = setTimeout(() => {
+      const st = steps[ptr];
+      apply(st, flow);
+      setPtr(ptr + 1);
+      if (st.holdForHuman && pauseOnHuman) setPhase("waiting");
+    }, delay);
     return () => clearTimeout(t);
-  }, [meta, costs]);
-  useEffect(() => {
-    if (!meta || !costs) return;
-    const t = setTimeout(() => api.results(dayIdx, costs).then(setResults).catch(() => undefined), playing ? 0 : 60);
-    return () => clearTimeout(t);
-  }, [meta, costs, dayIdx, playing]);
-  useEffect(() => {
+  }, [phase, ptr, steps, flow, meta, speed, playAll, day, apply, loadDay, pauseOnHuman]);
+
+  const lastDay = meta ? meta.dates.length - 1 : 0;
+
+  const execute = async () => {
     if (!meta) return;
-    api.guardrails(dayIdx).then(setGuard).catch(() => undefined);
-  }, [meta, dayIdx]);
-  useEffect(() => {
-    if (!selId) { setDrive(null); return; }
-    api.drive(selId, dayIdx).then(setDrive).catch(() => { setDrive(null); });
-  }, [selId, dayIdx]);
-
-  // playback
-  useEffect(() => {
-    if (!playing) return;
-    if (dayIdx >= nDays - 1) { setPlaying(false); return; }
-    const t = setTimeout(() => setDayIdx((i) => Math.min(nDays - 1, i + 1)), 1000 / speed);
-    return () => clearTimeout(t);
-  }, [playing, dayIdx, speed, nDays]);
-
-  // keep the URL shareable: ?view=&day=&drive=&baseline=
-  useEffect(() => {
-    const p = new URLSearchParams();
-    p.set("view", view);
-    p.set("day", String(dayIdx));
-    if (selId) p.set("drive", selId);
-    if (baseline) p.set("baseline", "1");
-    window.history.replaceState(null, "", `?${p.toString()}`);
-  }, [view, dayIdx, selId, baseline]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === "INPUT") return;
-      if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
-      if (e.key === "ArrowRight") setDayIdx((i) => Math.min(nDays - 1, i + 1));
-      if (e.key === "ArrowLeft") setDayIdx((i) => Math.max(0, i - 1));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [nDays]);
-
-  const tour: Tour[] = meta?.tour ?? [];
-  const tourDay = tour.map((m) => meta!.dates.indexOf(m.date));
-  const caption = useMemo(() => {
-    if (!meta) return null;
-    const iso = meta.dates[dayIdx];
-    if (moment !== null && tourDay[moment] === dayIdx && tour[moment]?.text) return { ...tour[moment], next: false };
-    const daysBetween = (a: string, b: string) => (Date.parse(a) - Date.parse(b)) / 864e5;
-    const cur = tour.filter((m) => m.text && m.date <= iso && daysBetween(iso, m.date) < LINGER_DAYS);
-    if (cur.length) return { ...cur[cur.length - 1], next: false };
-    const up = tour.find((m) => m.date > iso);
-    if (up) return { date: up.date, title: `Next: ${up.title}`, text: `${fmtDate(up.date)} · press Next moment to play on to it`, next: true };
-    return { date: iso, title: "The quarter in review", text: "Every outcome of the replay is in.", next: true };
-  }, [meta, dayIdx, moment, tour, tourDay]);
-
-  const nextMoment = () => {
-    const later = tour.map((_, k) => k).filter((k) => tourDay[k] > dayIdx || (tourDay[k] === dayIdx && moment !== null && k > moment));
-    if (!later.length) { setDayIdx(0); setMoment(0); setPlaying(false); return; }
-    setMoment(later[0]); setDayIdx(tourDay[later[0]]); setPlaying(false);
+    if (ptr > 0) await loadDay(day);
+    setLogOpen(true);
+    setPlayAll(false);
+    setPhase("running");
   };
-  const prevMoment = () => {
-    const earlier = tour.map((_, k) => k).filter((k) => tourDay[k] < dayIdx || (tourDay[k] === dayIdx && moment !== null && k < moment));
-    const k = earlier.length ? earlier[earlier.length - 1] : 0;
-    setMoment(k); setDayIdx(Math.max(0, tourDay[k] ?? 0)); setPlaying(false);
+  const play = async () => {
+    if (!meta) return;
+    if (phase === "running") {
+      setPhase("paused");
+      return;
+    }
+    if (ptr >= steps.length && day < lastDay) await loadDay(day + 1);
+    else if (ptr >= steps.length) await loadDay(0);
+    setLogOpen(true);
+    setPlayAll(true);
+    setPhase("running");
+  };
+  const step = async () => {
+    if (!flow || !meta) return;
+    if (ptr >= steps.length) {
+      if (day < lastDay) await loadDay(day + 1);
+      setPhase("paused");
+      return;
+    }
+    apply(steps[ptr], flow);
+    setPtr(ptr + 1);
+    setPhase("paused");
+  };
+  const scrub = async (i: number) => {
+    setPhase("idle");
+    setPlayAll(false);
+    await loadDay(Math.max(0, Math.min(lastDay, i)));
   };
 
-  const pickIdx = (idx: number) => {
-    if (!topo || idx < 0) return;
-    setSelId(topo.drive_id[idx]);
-    setDrawer(true);
-  };
-  const pickId = (id: string) => { setSelId(id); setDrawer(true); };
+  const selNode = sel ? nodes.find((n) => n.id === sel) : null;
+  const panel = useMemo(() => (sel && flow && meta ? panelFor(sel, flow, model, rails, meta.scorer) : null), [sel, flow, model, rails, meta]);
 
-  if (err) return <div className="fatal">Could not load the replay: {err}</div>;
-  if (!meta || !topo || !costs) return <div className="loading"><div className="spinner" />Loading the recorded replay…</div>;
+  const markedEdges = useMemo(
+    () =>
+      edges.map((e) => {
+        const d = (e.data ?? {}) as EdgeData;
+        const tone = d.active || d.label ? d.tone ?? "accent" : "idle";
+        return { ...e, markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: `var(--edge-${tone})` } };
+      }),
+    [edges],
+  );
 
-  const k = day?.kpis ?? {};
-  const prev = day?.prev_kpis ?? null;
-  const unpl = day?.unplanned ?? 0;
-  const delta = (key: string) => (prev ? n(k[key]) - n(prev[key]) : n(k[key]));
-  const savings = timeline?.savings[dayIdx] ?? 0;
-  const reactiveCost = timeline?.reactive[dayIdx] ?? 0;
+  if (err) return <div className="fatal">Could not reach the replay API: {err}</div>;
+  if (!meta) return <div className="fatal muted">Loading the recorded replay…</div>;
 
-  const kpiCards = baseline
-    ? [
-        { l: "Failures prevented", v: "0", c: "#0aac23" },
-        { l: "Unplanned failures", v: n(k.failures).toLocaleString(), c: "#dc3c3d", d: delta("failures") },
-        { l: "Cost so far", v: money(reactiveCost), c: "#e76624" },
-        { l: "Failures caught early", v: "0%", c: "#338ced" },
-        { l: "Average warning", v: "—", c: "#338ced" },
-        { l: "Human approvals", v: "0", c: "#9887ef" },
-      ]
-    : [
-        { l: "Failures prevented", v: n(k.prevented).toLocaleString(), c: "#0aac23", d: delta("prevented") },
-        { l: "Unplanned failures", v: unpl.toLocaleString(), c: "#dc3c3d", d: prev ? unpl - (n(prev.surprise) + n(prev.warned_failure) + n(prev.late_failure)) : unpl },
-        { l: "Net savings vs reactive", v: money(savings), c: savings >= 0 ? "#0aac23" : "#f18a59" },
-        { l: "Failures caught early", v: n(k.failures) ? `${((100 * n(k.prevented)) / n(k.failures)).toFixed(0)}%` : "—", c: "#338ced" },
-        { l: "Average warning", v: k.avg_lead_days == null ? "—" : `${n(k.avg_lead_days).toFixed(1)} days`, c: "#338ced" },
-        { l: "Human approvals", v: n(k.reviews_approved).toLocaleString(), c: "#9887ef", s: n(k.reviews_pending) ? `${k.reviews_pending} waiting` : undefined },
-      ];
+  const status =
+    phase === "running"
+      ? { cls: "run", text: playAll ? `Running · day ${day + 1} of ${meta.dates.length}` : "Running" }
+      : phase === "waiting"
+        ? { cls: "warn", text: "Waiting for a person" }
+        : phase === "paused"
+          ? { cls: "idle", text: "Paused" }
+          : phase === "done"
+            ? { cls: "ok", text: "Succeeded" }
+            : { cls: "idle", text: "Not run yet" };
+  const waiting = phase === "waiting" ? steps[ptr - 1] : null;
+  const progress = steps.length ? ptr / steps.length : 0;
 
   return (
-    <div className="app">
+    <div className={`app ${logOpen ? "log-open" : ""}`}>
       <header className="top">
-        <div className="brand">
-          <div className="logo">◆</div>
-          <div>
-            <div className="title">Self-healing storage <span className="muted">· {meta.title}</span></div>
-            <div className="subtitle">
-              {meta.sample
-                ? `${meta.n_drives.toLocaleString()} made-up drives from the repo's test fixture · same engine, same code paths as the real replay`
-                : `${meta.n_drives.toLocaleString()} drives · every failure real · every action the agent's own decision`}
-            </div>
+        <div className="crumbs">
+          <div className="logo">
+            <Workflow size={16} />
           </div>
-          {meta.sample && <span className="sample" title={`scorer ${meta.scorer}, ${meta.n_drives} drives: the unit-test fixture, not the real Q3 recording`}>SAMPLE DATA</span>}
+          <span className="crumb-dim">Workflows</span>
+          <span className="crumb-sep">/</span>
+          <span className="crumb">Disk failure self-healing</span>
+          {meta.sample ? (
+            <span className="badge-sample" title="A small test recording with made-up drives. Run the real quarter for real figures.">
+              <FlaskConical size={12} /> Sample data
+            </span>
+          ) : null}
         </div>
-        <nav className="tabs">
-          {(["fleet", "pipeline", "results"] as View[]).map((v) => (
-            <button key={v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
-              {v === "fleet" ? "Fleet" : v === "pipeline" ? "Pipeline" : "Results"}
-            </button>
-          ))}
-        </nav>
-        <div className="clock">
-          <div className="clock-d">{fmtDate(meta.dates[dayIdx], { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</div>
-          <div className="muted small">day {dayIdx + 1} of {nDays}</div>
+        <div className="top-mid">
+          <span className="top-title">{meta.title}</span>
+        </div>
+        <div className="top-right">
+          <span className={`status-pill ${status.cls}`}>
+            <span className="dot" />
+            {status.text}
+          </span>
+          <span className="top-meta">
+            {meta.n_drives.toLocaleString()} drives · {meta.dates.length} days · scorer {meta.scorer}
+          </span>
         </div>
       </header>
 
-      <section className="controls">
-        <button className="primary play" onClick={() => { if (dayIdx >= nDays - 1) setDayIdx(0); setPlaying((p) => !p); }}>
-          {playing ? "❚❚ Pause" : "▶ Play"}
-        </button>
-        <button onClick={() => setDayIdx((i) => Math.max(0, i - 1))} title="Previous day (←)">◀ Day</button>
-        <button onClick={() => setDayIdx((i) => Math.min(nDays - 1, i + 1))} title="Next day (→)">Day ▶</button>
-        <button onClick={prevMoment} title="Previous story moment">⏮ Moment</button>
-        <button onClick={nextMoment} title="Next story moment">Moment ⏭</button>
-        <div className="speed">
-          {SPEEDS.map((s) => <button key={s} className={speed === s ? "on" : ""} onClick={() => setSpeed(s)}>{s}×</button>)}
-        </div>
-        <div className="scrub">
-          <input type="range" min={0} max={nDays - 1} value={dayIdx} onChange={(e) => { setDayIdx(Number(e.target.value)); setPlaying(false); }} />
-          <div className="ticks">
-            {tour.map((m, i) => (
-              <span key={i} className="tick" style={{ left: `${(100 * Math.max(0, tourDay[i])) / Math.max(1, nDays - 1)}%` }} title={`${fmtDate(m.date)}: ${m.title}`} onClick={() => { setMoment(i); setDayIdx(tourDay[i]); setPlaying(false); }} />
+      <main className="stage">
+        <ReactFlow
+          nodes={nodes}
+          edges={markedEdges}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          onNodeClick={(_, n) => setSel(n.id as NodeId)}
+          onPaneClick={() => setSel(null)}
+          fitView
+          fitViewOptions={FIT}
+          minZoom={0.2}
+          maxZoom={1.8}
+          proOptions={{ hideAttribution: true }}
+          nodesConnectable={false}
+          colorMode="dark"
+        >
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} color="#2b2f38" />
+          <Controls position="bottom-left" showInteractive={false} />
+          <MiniMap
+            position="bottom-right"
+            pannable
+            zoomable
+            maskColor="rgba(10,11,14,0.72)"
+            nodeColor={(n) => {
+              const s = (n.data as CardData)?.status;
+              if (n.type === "group") return "#1a1d24";
+              return s === "running" ? "#7c8cff" : s === "success" ? "#3ecf8e" : s === "warning" ? "#f5a524" : s === "error" ? "#f2555a" : "#3a3f4b";
+            }}
+            nodeStrokeWidth={0}
+          />
+        </ReactFlow>
+
+        {waiting ? (
+          <div className="hold">
+            <div className="hold-mark" />
+            <div className="hold-text">
+              <div className="hold-title">Guardrails held an action back for a person</div>
+              <div className="hold-sub">{waiting.log?.message}. In the replay the decision comes at the start of the next day.</div>
+            </div>
+            <button className="btn" onClick={() => setPhase("running")}>
+              Continue
+            </button>
+          </div>
+        ) : null}
+
+        <div className="dock">
+          <button className="btn primary" onClick={execute} disabled={phase === "running"}>
+            <Play size={14} fill="currentColor" /> Execute workflow
+          </button>
+          <div className="dock-sep" />
+          <button className="icon-btn" onClick={play} title={phase === "running" ? "Pause" : "Play every day"}>
+            {phase === "running" ? <Pause size={15} /> : <Play size={15} />}
+          </button>
+          <button className="icon-btn" onClick={step} title="Step" disabled={phase === "running"}>
+            <SkipForward size={15} />
+          </button>
+          <div className="seg small">
+            {SPEEDS.map((s) => (
+              <button key={s} className={speed === s ? "on" : ""} onClick={() => setSpeed(s)}>
+                {s}×
+              </button>
             ))}
           </div>
-          <div className="scrub-l"><span>{fmtDate(meta.dates[0])}</span><span>{fmtDate(meta.dates[nDays - 1])}</span></div>
-        </div>
-        <label className="toggle" title="Show the same fleet and the same failures with no prediction: every failure is replaced after it happens">
-          <input type="checkbox" checked={baseline} onChange={(e) => setBaseline(e.target.checked)} />
-          <span className="sw" /> Replace on failure (no prediction)
-        </label>
-      </section>
-
-      {caption && (
-        <div className={`story ${caption.next ? "next" : ""}`} key={caption.title + caption.date}>
-          <b>{caption.title}</b> <span>{caption.text}</span>
-        </div>
-      )}
-
-      <section className={`kpis ${baseline ? "baseline" : ""}`}>
-        {kpiCards.map((c) => (
-          <div className="kpi" key={c.l}>
-            <div className="kpi-v" style={{ color: c.c }}>{c.v}</div>
-            <div className="kpi-l">{c.l}</div>
-            {"d" in c && c.d ? <div className="kpi-d">+{c.d} today</div> : null}
-            {"s" in c && c.s ? <div className="kpi-d muted">{c.s}</div> : null}
-          </div>
-        ))}
-      </section>
-
-      <main className={`main view-${view} ${drawer && drive ? "with-drawer" : ""}`}>
-        <div className="content">
-          {view === "fleet" && (
-            <div className="fleet-grid">
-              <div className="panel map-panel">
-                <FleetMap meta={meta} topo={topo} states={states} day={day} baseline={baseline} selected={drive ? drive.drive.drive_idx : null} onSelect={pickIdx} maxHeight={460} focusMaxHeight={760} />
-                <div className="legend">
-                  {(baseline ? [{ label: "Serving", color: meta.state_colors.healthy }, { label: "Failed (unplanned)", color: meta.state_colors.surprise }] : meta.legend).map((l) => (
-                    <span className="chip" key={l.label}><span className="dot" style={{ background: l.color }} />{l.label}</span>
-                  ))}
-                  {!baseline && <span className="chip"><span className="dot glow" />Risk rising, not yet acted on</span>}
-                  {!baseline && <span className="chip"><span className="ring" />Event today</span>}
-                </div>
-              </div>
-              <div className="panel feed-panel">
-                <Feed day={day} onPick={pickIdx} baseline={baseline} />
-              </div>
+          <div className="dock-sep" />
+          <button className="icon-btn" onClick={() => scrub(day - 1)} disabled={day === 0} title="Previous day">
+            <ChevronLeft size={15} />
+          </button>
+          <div className="scrub">
+            <div className="scrub-label">
+              <span>{flow ? fmtDate(flow.date, { weekday: "short", month: "short", day: "numeric" }) : ""}</span>
+              <span className="dim">
+                day {day + 1} / {meta.dates.length}
+              </span>
             </div>
-          )}
-          {view === "pipeline" && (
-            <PipelineView meta={meta} day={day} model={model} guard={guard} results={results} drive={drive} playing={playing}
-              onPickDrive={pickId} onClearDrive={() => { setSelId(null); setDrawer(false); }} />
-          )}
-          {view === "results" && (
-            <ResultsView meta={meta} results={results} timeline={timeline} dayIdx={dayIdx} baseline={baseline} costs={costs} setCosts={setCosts} />
-          )}
+            <input type="range" min={0} max={lastDay} value={day} onChange={(e) => scrub(Number(e.target.value))} />
+            <div className="scrub-prog" style={{ width: `${progress * 100}%` }} />
+          </div>
+          <button className="icon-btn" onClick={() => scrub(day + 1)} disabled={day === lastDay} title="Next day">
+            <ChevronRight size={15} />
+          </button>
+          <div className="dock-sep" />
+          <label className="toggle" title="Stop when guardrails send a drive to a person">
+            <input type="checkbox" checked={pauseOnHuman} onChange={(e) => setPauseOnHuman(e.target.checked)} />
+            <span />
+            Pause on approval
+          </label>
         </div>
-        {drawer && drive && (
-          <DriveDrawer meta={meta} d={drive} onClose={() => { setDrawer(false); setSelId(null); }} onTrace={() => setView("pipeline")} />
-        )}
+
+        {selNode && panel && flow ? (
+          <Inspector
+            key={sel}
+            icon={sel === "loop" ? "eye" : (selNode.data as CardData).icon}
+            kind={sel === "loop" ? "agent" : (selNode.data as CardData).kind}
+            title={sel === "loop" ? "Agent loop" : (selNode.data as CardData).title}
+            subtitle={sel === "loop" ? "monitor → analyze → plan → guardrails → execute / human → validate" : (selNode.data as CardData).subtitle}
+            date={fmtDate(flow.date, { month: "short", day: "numeric", year: "numeric" })}
+            panel={panel}
+            onClose={() => setSel(null)}
+          />
+        ) : null}
       </main>
 
-      <footer className="foot-note">
-        {meta.sample && <b className="sample-note">SAMPLE DATA: this is the repo's unit-test recording ({meta.n_drives} made-up drives, {nDays} days), not the real Q3 replay. None of these numbers are results. </b>}
-        {!meta.sample && <>Replay of real Backblaze drive telemetry, {fmtDate(meta.dates[0])} – {fmtDate(meta.dates[nDays - 1], { month: "short", day: "numeric", year: "numeric" })}, scored day by day by the frozen model ({meta.scorer}). Failures land on their real dates; the agent's actions are simulated; datacenter, vault and pod are Backblaze's own layout; costs are illustrative assumptions (configs/demo.yaml). </>}Every figure is computed by the replay engine's own code (src/dashboards/demo/components.py, src/simulator/replay.py) from the recording in <code>{meta.bundle_dir}</code>{meta.git_sha ? ` (recorded at ${meta.git_sha.slice(0, 7)})` : ""}.
-      </footer>
-
-      <div className="toasts">
-        {toasts.map((t) => <div className="toast" key={t.id}>{t.icon} {t.text}</div>)}
-      </div>
+      <ExecLog entries={log} open={logOpen} onToggle={() => setLogOpen((o) => !o)} onPick={(e) => setSel(e.node)} />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ReactFlowProvider>
+      <Canvas />
+    </ReactFlowProvider>
   );
 }

@@ -1,4 +1,4 @@
-import type { Costs, Day, DriveDetail, Guardrails, Meta, ModelInfo, Results, Timeline, Topology } from "./types";
+import type { Flow, Guardrails, Meta, ModelInfo } from "./types";
 
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
@@ -6,31 +6,11 @@ async function get<T>(path: string): Promise<T> {
   return (await r.json()) as T;
 }
 
-export function costQuery(c: Costs | null): string {
-  if (!c) return "";
-  const p = new URLSearchParams({
-    failure_cost: String(c.failure_cost),
-    p_save: String(c.p_save),
-    ...Object.fromEntries(Object.entries(c.action_cost).map(([k, v]) => [k, String(v)])),
-  });
-  return "?" + p.toString();
-}
-
 export const api = {
   meta: () => get<Meta>("/api/meta"),
-  topology: () => get<Topology>("/api/topology"),
-  day: (i: number) => get<Day>(`/api/day/${i}`),
-  states: async (i: number): Promise<Uint8Array> => {
-    const r = await fetch(`/api/day/${i}/states`);
-    if (!r.ok) throw new Error(`states ${i}: ${r.status}`);
-    return new Uint8Array(await r.arrayBuffer());
-  },
-  timeline: (c: Costs | null) => get<Timeline>(`/api/timeline${costQuery(c)}`),
-  results: (i: number, c: Costs | null) => get<Results>(`/api/results/${i}${costQuery(c)}`),
+  flow: (i: number) => get<Flow>(`/api/flow/${i}`),
   model: () => get<ModelInfo>("/api/model"),
   guardrails: (i: number) => get<Guardrails>(`/api/guardrails/${i}`),
-  drive: (id: string, i: number) => get<DriveDetail>(`/api/drive/${encodeURIComponent(id)}?day=${i}`),
-  search: (q: string) => get<string[]>(`/api/search?q=${encodeURIComponent(q)}`),
 };
 
 export function money(v: number | null | undefined): string {
@@ -47,4 +27,4 @@ export function fmtDate(iso: string, opts: Intl.DateTimeFormatOptions = { month:
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 }
 
-export const n = (v: unknown): number => (typeof v === "number" ? v : 0);
+export const plural = (n: number, one: string, many = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : many}`;

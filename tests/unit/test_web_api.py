@@ -117,3 +117,47 @@ def test_is_sample():
 def test_missing_bundle(tmp_path):
     with pytest.raises(FileNotFoundError, match="meta.json"):
         ReplayService(tmp_path)
+
+
+def test_flow_follows_the_recorded_day(client, bundle_dir):
+    """The workflow canvas's per-day payload: every agent cycle is a recorded decision,
+    in the engine's order, and the ledger is the engine's own running totals."""
+    import polars as pl
+
+    from src.dashboards.web_api.flow import DECISION_KINDS, SETTLED_KINDS
+
+    bundle = c.load_bundle(bundle_dir)
+    timeline = c.costs_of(bundle.events, bundle.dates, ReplayService(bundle_dir).costs())
+    seen_blocked = 0
+    for i, day in enumerate(bundle.dates):
+        f = client.get(f"/api/flow/{i}").json()
+        kpis = bundle.days.row(i, named=True)
+        ev = bundle.events.filter(pl.col("date") == day)
+        decided = ev.filter(
+            pl.col("kind").is_in(list(DECISION_KINDS))
+            & ~pl.col("detail").fill_null("").str.contains("(after approval)", literal=True)
+        )
+        settled = ev.filter(pl.col("kind").is_in(list(SETTLED_KINDS)))
+        assert f["counts"]["scored"] == kpis["fleet"]
+        assert f["counts"]["at_risk"] == kpis["above"]
+        assert f["counts"]["cycles"] == decided.height + settled.height
+        # settled reviews first (start of day), then highest score first
+        phases = [x["phase"] for x in f["cycles"]]
+        assert phases == sorted(phases, key=lambda p: p != "review")
+        scores = [x["p_fail"] for x in f["cycles"] if x["phase"] == "decide"]
+        assert scores == sorted(scores, reverse=True)
+        assert {x["drive_id"] for x in f["cycles"] if x["phase"] == "decide"} == set(
+            decided["drive_id"].to_list()
+        )
+        for x in f["cycles"]:
+            if x["route"] == "blocked":
+                seen_blocked += 1
+                assert x["rules"]
+        assert f["ledger"]["prevented"] == kpis["prevented"]
+        assert f["ledger"]["unplanned"] == c.unplanned_failures(kpis)
+        assert f["ledger"]["net_savings"] == pytest.approx(float(timeline["savings"][i]))
+    assert seen_blocked == bundle.events.filter(pl.col("kind") == "review_requested").height
+    last = client.get(f"/api/flow/{len(bundle.dates) - 1}").json()
+    assert last["ledger"]["net_savings"] == pytest.approx(
+        bundle.meta["summary"]["savings_at_default_costs"]
+    )
