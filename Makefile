@@ -4,7 +4,7 @@
 	ingest-backblaze ingest-synthetic-stub build-silver build-features build-labels train experiment-model clean-kept full-experiment full-pipeline \
 	build-sequences train-lstm train-sequence train-merged train-all agent-models merged-tables tune-blend-weights recall-policy pack-merged-scores unpack-merged-scores score-fleet plots \
 	agent-demo agent-fleet agent-pit family-calibration plot-late-hits dashboard api final-report \
-	demo-q3-scores demo-q3-replay demo-q3 demo-q3-app demo-q3-package
+	demo-q3-scores demo-q3-replay demo-q3 demo-q3-app demo-q3-package web-build web-demo
 
 # --- setup -----------------------------------------------------------------
 
@@ -120,6 +120,23 @@ demo-q3-app:
 # another computer (scripts/demo_package/INSTALL.md). Code from HEAD; ARGS=<rev> for another.
 demo-q3-package:
 	scripts/package_demo.sh $(ARGS)
+
+# The web frontend (docs/web_frontend.md): the same recorded replay as a React app served by a
+# small read-only FastAPI backend (src/dashboards/web_api/). Builds web/dist on first use (needs
+# Node 18+). BUNDLE is any recorded replay folder (an unpacked `make demo-q3-package` has one at
+# data/demo/q3_replay); SCORES, the daily score cache, is optional (SMART counters per drive).
+#   make web-demo                                  # data/demo/q3_replay on http://127.0.0.1:8600
+#   make web-demo BUNDLE=/path/to/q3_replay PORT=8610
+BUNDLE ?= $(DEMO_OUT)
+PORT ?= 8600
+HOST ?= 127.0.0.1
+web-build:
+	cd web && npm ci && npm run build
+
+web-demo:
+	@test -f web/dist/index.html || $(MAKE) web-build
+	uv run python -m src.dashboards.web_api.app --bundle $(BUNDLE) --host $(HOST) --port $(PORT) \
+		$(if $(SCORES),--scores $(SCORES),)
 
 # --- the agent's validation evidence on the chronological run (runbook 1.1.9) ----------------
 # Point-in-time snapshots on the validation window, 30-day horizon, and the knowledge store, both from the
