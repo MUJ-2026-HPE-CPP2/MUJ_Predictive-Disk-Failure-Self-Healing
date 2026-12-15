@@ -1,10 +1,11 @@
 # The Single-Drive 90-Day MAPE-K Story Demo
 
-A standalone, single-screen Streamlit application (`make demo-drive-app`) that plays back
-an individual hard disk's 92-day journey through Q3 2026 (`2026-07-01` to `2026-09-30`),
-showing how the predictive model scores daily SMART telemetry, how the MAPE-K loop and
-guardrail engine evaluate the drive, and how the agent's decision compares against the
-drive's real failure outcome.
+A standalone, single-screen Streamlit application (`make demo-drive-app`) optimized for
+WQHD (2560×1440) full-screen browsers. It plays back an individual hard disk's 92-day
+journey through Q3 2026 (`2026-07-01` to `2026-09-30`), showing how the predictive model
+scores daily SMART telemetry, how the MAPE-K loop and guardrail engine evaluate the drive,
+how data is evacuated across a 5-drive replication group, and how the agent's decision
+compares against the drive's real failure outcome.
 
 Unlike the fleet-wide Q3 replay (`docs/demo_q3_replay.md`), which renders 355k+ drives on a
 datacenter map, this view zooms in on **one selected drive at a time** in a compact
@@ -54,9 +55,10 @@ Every widget is arranged to fit on one screen without scrolling:
    - **Playback (`▶ Play / ⏸ Pause`, `◀`, `▶`, `⏭ Decision`, `Day` slider)**: Step day by day or auto-play at `1×`, `2×`, or `4×` speed using `@st.fragment` (no full-page reload).
 2. **Day-Basis Progress Bar**:
    - Shows `Day X of 92 · YYYY-MM-DD`, percentage of the Q3 window elapsed, and purple milestone dots marking every decision/failure date.
-3. **Hero Row (3 Columns)**:
+3. **Hero Row (4 Columns)**:
    - **Drive Info**: Serial, drive model, datacenter/vault/pod location, capacity, power-on hours, live agent state pill, and warning lead time.
    - **Live Evaluation Gauges**: Three circular SVG donut gauges for **Failure Risk (`p_fail`)**, **Guardrails (11 Rules)**, and **Reliability Trust Score**.
+   - **Pod Simulation · 5-Drive Replication Group**: An isometric 5-drive array representing a software-defined distributed replication/erasure-coding group (not hardware RAID): **1 target drive** in the center flanked by **4 healthy peer drives**. The center drive glows by live state (`warned`, `review`, `cordon`, `migrate`/`drain` with dashed transfer arcs and evacuation progress bar, `prevented`, or `warned_failure`) to show data moving off the failing drive before failure lands.
    - **Agent Decision vs. Failure Outcome**: Summarizes how the agent's action relates to the drive's failure (e.g., `PREVENTED via DRAIN (27d early)` or `GUARDRAIL STOP — HARD_MAX_DRAINS`) alongside the latest audit events.
 4. **MAPE-K Agent & Reliability Pipeline**:
    - Six color-coded stage cards (`1. Monitor` → `2. Analyze` → `3. Plan` → `4. Guardrails` → `5. Execute` → `6. Validate & Trust`) updating dynamically for the selected day.
