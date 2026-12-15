@@ -1,8 +1,8 @@
 """Single-Drive 90-Day MAPE-K Story (`make demo-drive-app`).
 
-A Performa-inspired dark telemetry dashboard that plays back a single curated hard
-disk's 92-day Q3 2026 journey—showing SMART counters, model `p_fail` scoring,
-MAPE-K evaluation, guardrail checks, and Reliability Checker trust scores day by day.
+A Performa-inspired dark telemetry dashboard designed to fit on a single screen without
+scrolling, playing back a curated hard disk's 92-day Q3 2026 journey—SMART counters,
+model `p_fail`, MAPE-K evaluation, guardrails, and failure-outcome decisions day by day.
 """
 
 from __future__ import annotations
@@ -32,87 +32,97 @@ SPEEDS = {"1×": 1.0, "2×": 0.5, "4×": 0.25}
 CSS = """
 <style>
 .stApp { background-color: #111418; color: #e6edf3; }
-.block-container { padding-top: 1.1rem; padding-bottom: 1.5rem; max-width: 1440px; }
+header[data-testid="stHeader"] { background: transparent; height: 2.2rem; }
+.block-container {
+  padding-top: 2.3rem; padding-bottom: 0.4rem; padding-left: 1.2rem; padding-right: 1.2rem;
+  max-width: 1520px;
+}
+div[data-testid="stVerticalBlock"] { gap: 0.42rem; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0.45rem 0.9rem; margin-bottom: 0.75rem;
-  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
+  padding: 0.35rem 0.75rem;
+  background: #181c22; border: 1px solid #2d333b; border-radius: 7px;
 }
-.brand { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.01em; color: #e6edf3; }
+.brand { font-size: 1.02rem; font-weight: 700; color: #e6edf3; }
 .brand span { color: #338ced; font-weight: 600; }
 .range-pill {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.82rem; color: #9aa4af; background: #111418;
-  border: 1px solid #2d333b; border-radius: 6px; padding: 0.22rem 0.6rem;
+  font-size: 0.76rem; color: #9aa4af; background: #111418;
+  border: 1px solid #2d333b; border-radius: 5px; padding: 0.14rem 0.5rem;
 }
 .panel {
-  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
-  padding: 0.9rem 1.05rem; margin-bottom: 0.8rem;
+  background: #181c22; border: 1px solid #2d333b; border-radius: 7px;
+  padding: 0.55rem 0.75rem; height: 100%;
 }
 .panel-title {
-  font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
-  letter-spacing: 0.06em; color: #8b949e; margin-bottom: 0.65rem;
+  font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.06em; color: #8b949e; margin-bottom: 0.35rem;
 }
 .info-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.55rem 1.25rem;
+  gap: 0.3rem 0.8rem;
 }
-.kv-label { font-size: 0.72rem; color: #8b949e; }
+.kv-label { font-size: 0.67rem; color: #8b949e; line-height: 1.1; }
 .kv-val {
-  font-size: 0.9rem; font-weight: 600; color: #e6edf3;
+  font-size: 0.8rem; font-weight: 600; color: #e6edf3; line-height: 1.25;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .state-pill {
-  display: inline-block; padding: 0.14rem 0.55rem; border-radius: 999px;
-  font-size: 0.78rem; font-weight: 600; border: 1px solid currentColor;
+  display: inline-block; padding: 0.08rem 0.45rem; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 600; border: 1px solid currentColor;
 }
 .gauges-row {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem; align-items: center; text-align: center;
+  gap: 0.45rem; align-items: center; text-align: center;
 }
 .gauge-card {
-  background: #13171d; border: 1px solid #262c34; border-radius: 8px;
-  padding: 0.55rem 0.4rem;
+  background: #13171d; border: 1px solid #262c34; border-radius: 6px;
+  padding: 0.35rem 0.25rem;
 }
-.gauge-title { font-size: 0.76rem; font-weight: 600; color: #c9d1d9; margin-bottom: 0.25rem; }
-.gauge-sub { font-size: 0.71rem; color: #8b949e; margin-top: 0.15rem; }
+.gauge-title { font-size: 0.69rem; font-weight: 600; color: #c9d1d9; margin-bottom: 0.1rem; }
+.gauge-sub { font-size: 0.65rem; color: #8b949e; margin-top: 0.05rem; line-height: 1.15; }
+.decision-box {
+  background: #13171d; border: 1px solid #262c34; border-left-width: 3px;
+  border-radius: 6px; padding: 0.4rem 0.55rem; margin-bottom: 0.35rem;
+}
+.decision-head { font-size: 0.82rem; font-weight: 700; color: #e6edf3; }
+.decision-sub { font-size: 0.72rem; color: #9aa4af; margin-top: 0.1rem; line-height: 1.25; }
+.event-row {
+  display: flex; gap: 0.45rem; align-items: baseline;
+  padding: 0.2rem 0; border-bottom: 1px solid #21262d; font-size: 0.73rem;
+}
+.event-date {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #8b949e; min-width: 48px; font-size: 0.7rem;
+}
 .mapek-grid {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.55rem;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.42rem;
 }
-@media (max-width: 1100px) { .mapek-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .mapek-card {
   background: #13171d; border: 1px solid #2d333b; border-top-width: 3px;
-  border-radius: 7px; padding: 0.55rem 0.65rem; min-height: 88px;
+  border-radius: 6px; padding: 0.38rem 0.5rem;
 }
-.mapek-stage { font-size: 0.72rem; font-weight: 700; color: #8b949e; text-transform: uppercase; }
-.mapek-head { font-size: 0.86rem; font-weight: 700; color: #e6edf3; margin: 0.2rem 0 0.15rem; }
-.mapek-detail { font-size: 0.74rem; color: #9aa4af; line-height: 1.3; }
+.mapek-stage { font-size: 0.66rem; font-weight: 700; color: #8b949e; text-transform: uppercase; }
+.mapek-head { font-size: 0.78rem; font-weight: 700; color: #e6edf3; margin: 0.1rem 0 0.05rem; }
+.mapek-detail { font-size: 0.68rem; color: #9aa4af; line-height: 1.2; }
 .progress-wrap {
-  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
-  padding: 0.55rem 0.9rem; margin-bottom: 0.75rem;
+  background: #181c22; border: 1px solid #2d333b; border-radius: 7px;
+  padding: 0.35rem 0.75rem;
 }
 .progress-head {
   display: flex; justify-content: space-between; align-items: center;
-  font-size: 0.82rem; margin-bottom: 0.35rem;
+  font-size: 0.76rem; margin-bottom: 0.22rem;
 }
 .progress-track {
-  position: relative; height: 8px; background: #262c34; border-radius: 999px;
+  position: relative; height: 6px; background: #262c34; border-radius: 999px;
 }
 .progress-fill {
   height: 100%; border-radius: 999px;
   background: linear-gradient(90deg, #2ea043, #338ced);
 }
 .milestone-dot {
-  position: absolute; top: -3px; width: 14px; height: 14px; margin-left: -7px;
+  position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px;
   border-radius: 50%; border: 2px solid #181c22;
-}
-.event-row {
-  display: flex; gap: 0.65rem; align-items: baseline;
-  padding: 0.4rem 0.55rem; border-bottom: 1px solid #21262d; font-size: 0.84rem;
-}
-.event-date {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #8b949e; min-width: 64px; font-size: 0.78rem;
 }
 </style>
 """
@@ -134,20 +144,20 @@ def get_bundle() -> sd.StoryBundle:
 
 
 def _donut_svg(ratio: float, display: str, color: str) -> str:
-    r = 42
+    r = 30
     c = 2 * math.pi * r
     clamped = max(0.0, min(1.0, ratio))
     dash = clamped * c
     gap = c - dash
     return (
-        f'<svg width="112" height="112" viewBox="0 0 112 112">'
-        f'<circle cx="56" cy="56" r="{r}" fill="none" stroke="#262c34" stroke-width="11"/>'
-        f'<circle cx="56" cy="56" r="{r}" fill="none" stroke="{color}" stroke-width="11" '
+        f'<svg width="78" height="78" viewBox="0 0 78 78">'
+        f'<circle cx="39" cy="39" r="{r}" fill="none" stroke="#262c34" stroke-width="8"/>'
+        f'<circle cx="39" cy="39" r="{r}" fill="none" stroke="{color}" stroke-width="8" '
         f'stroke-dasharray="{dash:.2f} {gap:.2f}" stroke-linecap="round" '
-        f'transform="rotate(-90 56 56)"/>'
-        f'<text x="56" y="61" text-anchor="middle" fill="#e6edf3" '
-        f'font-size="16" font-weight="700" font-family="ui-monospace, monospace">'
-        f'{html.escape(display)}</text></svg>'
+        f'transform="rotate(-90 39 39)"/>'
+        f'<text x="39" y="43" text-anchor="middle" fill="#e6edf3" '
+        f'font-size="12.5" font-weight="700" font-family="ui-monospace, monospace">'
+        f"{html.escape(display)}</text></svg>"
     )
 
 
@@ -177,13 +187,13 @@ def _area_chart(
         "date:T",
         title=None,
         scale=alt.Scale(domain=[window[0].isoformat(), window[1].isoformat()]),
-        axis=alt.Axis(format="%b %d", grid=False, labelColor="#8b949e"),
+        axis=alt.Axis(format="%b %d", grid=False, labelColor="#8b949e", labelFontSize=10),
     )
 
     area = (
         alt.Chart(pdf)
         .mark_area(
-            line={"color": color, "width": 2.2},
+            line={"color": color, "width": 2.0},
             color=alt.Gradient(
                 gradient="linear",
                 stops=[
@@ -214,7 +224,7 @@ def _area_chart(
         t_df = pl.DataFrame(t_rows).to_pandas()
         layers.append(
             alt.Chart(t_df)
-            .mark_rule(strokeDash=[4, 4], strokeWidth=1.1, opacity=0.75)
+            .mark_rule(strokeDash=[4, 4], strokeWidth=1.0, opacity=0.75)
             .encode(
                 y="y:Q",
                 color=alt.Color(
@@ -223,7 +233,7 @@ def _area_chart(
                         domain=["WARN", "CORDON", "MIGRATE", "DRAIN"],
                         range=["#d29922", "#338ced", "#f18a59", "#dc3c3d"],
                     ),
-                    legend=alt.Legend(orient="top", title=None),
+                    legend=None,
                 ),
             )
         )
@@ -237,22 +247,22 @@ def _area_chart(
         if not ev_pdf.empty:
             layers.append(
                 alt.Chart(ev_pdf)
-                .mark_rule(strokeDash=[2, 2], strokeWidth=1.4, color="#9887ef", opacity=0.8)
+                .mark_rule(strokeDash=[2, 2], strokeWidth=1.3, color="#9887ef", opacity=0.8)
                 .encode(x="date:T", tooltip=["date:T", "kind:N"])
             )
 
     cursor_df = pl.DataFrame({"date": [day]}).to_pandas()
     layers.append(
         alt.Chart(cursor_df)
-        .mark_rule(color="#e6edf3", strokeWidth=2.0, opacity=0.9)
+        .mark_rule(color="#e6edf3", strokeWidth=1.8, opacity=0.95)
         .encode(x="date:T")
     )
 
     return (
         alt.layer(*layers)
         .properties(
-            height=205,
-            title=alt.Title(title, color="#e6edf3", fontSize=13, anchor="start"),
+            height=165,
+            title=alt.Title(title, color="#e6edf3", fontSize=12, anchor="start"),
         )
         .configure_view(strokeWidth=0, fill="#181c22")
         .configure_axis(gridColor="#262c34", tickColor="#262c34", labelColor="#8b949e")
@@ -273,6 +283,60 @@ def _window_for_mode(
     return (dates[0], dates[-1])
 
 
+def _failure_decision_summary(
+    st_day: dict[str, object], info: dict[str, object]
+) -> tuple[str, str, str]:
+    """Summarize the agent's decision relative to the drive's failure."""
+    fail_date = info.get("failure_date")
+    fail_str = f"{fail_date:%b %d}" if isinstance(fail_date, dt.date) else "No failure in Q3"
+    state = st_day["state"]
+    tier = st_day["last_action_tier"]
+    act_date = st_day["last_action_date"]
+    lead = st_day["lead_days"]
+
+    if state == "prevented":
+        return (
+            f"PREVENTED via {str(tier).upper()} ({lead}d early)",
+            f"Acted {act_date:%b %d} before failure on {fail_str} — data moved safely.",
+            "#0aac23",
+        )
+    if state == "warned_failure":
+        return (
+            "WARNED ONLY — Failed Without Escalation",
+            f"Failed {fail_str}; score stayed in warn tier without cordon/migrate/drain.",
+            "#f18a59",
+        )
+    if state == "false_alarm":
+        return (
+            f"FALSE ALARM — {str(tier).upper()} on {act_date:%b %d}",
+            "No failure occurred within the 30-day label horizon.",
+            "#8b949e",
+        )
+    if state == "review":
+        return (
+            f"GUARDRAIL STOP — {st_day['blocked_rule']}",
+            f"Proposed drain paused for operator approval (failure: {fail_str}).",
+            "#9887ef",
+        )
+    if tier in ("cordon", "migrate", "drain"):
+        return (
+            f"PROTECTED ({str(tier).upper()} on {act_date:%b %d})",
+            f"Drive isolated ahead of expected failure ({fail_str}).",
+            "#338ced",
+        )
+    if state == "warned":
+        return (
+            "ON WATCH (WARN Tier)",
+            f"Monitoring closely; scheduled failure date in dataset: {fail_str}.",
+            "#d29922",
+        )
+    return (
+        "MONITORING (Nominal)",
+        f"Below warn cutoff · dataset failure date: {fail_str}.",
+        "#2ea043",
+    )
+
+
 st.markdown(CSS, unsafe_allow_html=True)
 bundle = get_bundle()
 dates = bundle.dates
@@ -285,7 +349,7 @@ ss.setdefault("playing", False)
 ss.setdefault("speed", "2×")
 ss.setdefault("time_scale", "Full 90 Days")
 
-# Top brand header
+# Top brand header (always visible below Streamlit's compact header)
 st.markdown(
     f'<div class="topbar">'
     f'<div class="brand">DiskGuard · <span>Single-Drive 90-Day MAPE-K Telemetry</span></div>'
@@ -294,78 +358,71 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Controls bar
+# Compact single-row controls bar
 drive_options = {
     f"{d['tier_badge']} · {d['drive_id']} — {d['headline']}": d["drive_id"]
     for d in bundle.curated_drives
 }
-label_by_id = {v: k for k, v in drive_options.items()}
 
-with st.container(border=True):
-    c_drv, c_scale, c_spd, c_play, c_prev, c_next, c_jump = st.columns(
-        [3.1, 1.5, 0.9, 0.9, 0.7, 0.7, 1.3], vertical_alignment="bottom"
-    )
-    chosen_label = c_drv.selectbox(
-        "Selected Hard Disk (Q3 2026 Curated Tiers)",
-        list(drive_options.keys()),
-        index=list(drive_options.values()).index(ss.drive_id)
-        if ss.drive_id in drive_options.values()
-        else 0,
-    )
-    new_drive_id = drive_options[chosen_label]
-    if new_drive_id != ss.drive_id:
-        ss.drive_id = new_drive_id
+c_drv, c_scale, c_spd, c_play, c_prev, c_next, c_jump, c_scrub = st.columns(
+    [2.6, 1.25, 0.7, 0.85, 0.5, 0.5, 1.1, 1.5], vertical_alignment="bottom"
+)
+chosen_label = c_drv.selectbox(
+    "Hard Disk",
+    list(drive_options.keys()),
+    index=list(drive_options.values()).index(ss.drive_id)
+    if ss.drive_id in drive_options.values()
+    else 0,
+)
+new_drive_id = drive_options[chosen_label]
+if new_drive_id != ss.drive_id:
+    ss.drive_id = new_drive_id
+    ss.day_idx = 0
+    ss.playing = False
+
+ss.time_scale = c_scale.selectbox(
+    "Window",
+    ["Full 90 Days", "Up to Current Day", "±14d Around Decision"],
+    index=["Full 90 Days", "Up to Current Day", "±14d Around Decision"].index(ss.time_scale),
+)
+ss.speed = c_spd.selectbox(
+    "Speed", list(SPEEDS.keys()), index=list(SPEEDS.keys()).index(ss.speed)
+)
+
+if c_play.button("⏸ Pause" if ss.playing else "▶ Play", type="primary", width="stretch"):
+    ss.playing = not ss.playing
+    if ss.playing and ss.day_idx >= n_days - 1:
         ss.day_idx = 0
-        ss.playing = False
+    st.rerun()
 
-    ss.time_scale = c_scale.selectbox(
-        "Time Scale",
-        ["Full 90 Days", "Up to Current Day", "±14d Around Decision"],
-        index=["Full 90 Days", "Up to Current Day", "±14d Around Decision"].index(ss.time_scale),
-    )
-    ss.speed = c_spd.selectbox(
-        "Speed", list(SPEEDS.keys()), index=list(SPEEDS.keys()).index(ss.speed)
-    )
+if c_prev.button("◀", help="Previous day", width="stretch", disabled=ss.day_idx <= 0):
+    ss.playing = False
+    ss.day_idx = max(0, ss.day_idx - 1)
+    st.rerun()
 
-    if c_play.button(
-        "⏸ Pause" if ss.playing else "▶ Play", type="primary", width="stretch"
-    ):
-        ss.playing = not ss.playing
-        if ss.playing and ss.day_idx >= n_days - 1:
-            ss.day_idx = 0
-        st.rerun()
+if c_next.button("▶", help="Next day", width="stretch", disabled=ss.day_idx >= n_days - 1):
+    ss.playing = False
+    ss.day_idx = min(n_days - 1, ss.day_idx + 1)
+    st.rerun()
 
-    if c_prev.button("◀", help="Previous day", width="stretch", disabled=ss.day_idx <= 0):
-        ss.playing = False
-        ss.day_idx = max(0, ss.day_idx - 1)
-        st.rerun()
+decisions = sd.key_decision_days(ss.drive_id, bundle)
+if c_jump.button("⏭ Decision", width="stretch", disabled=not decisions):
+    ss.playing = False
+    cur_day = dates[ss.day_idx]
+    nxt = next((d for d in decisions if d > cur_day), decisions[0])
+    ss.day_idx = dates.index(nxt)
+    st.rerun()
 
-    if c_next.button(
-        "▶", help="Next day", width="stretch", disabled=ss.day_idx >= n_days - 1
-    ):
-        ss.playing = False
-        ss.day_idx = min(n_days - 1, ss.day_idx + 1)
-        st.rerun()
-
-    decisions = sd.key_decision_days(ss.drive_id, bundle)
-    if c_jump.button("⏭ Next Decision", width="stretch", disabled=not decisions):
-        ss.playing = False
-        cur_day = dates[ss.day_idx]
-        nxt = next((d for d in decisions if d > cur_day), decisions[0])
-        ss.day_idx = dates.index(nxt)
-        st.rerun()
-
-    day_slider = st.slider(
-        "Day scrubber",
-        min_value=1,
-        max_value=n_days,
-        value=ss.day_idx + 1,
-        format="Day %d",
-        label_visibility="collapsed",
-    )
-    if day_slider - 1 != ss.day_idx:
-        ss.day_idx = day_slider - 1
-        ss.playing = False
+day_slider = c_scrub.slider(
+    "Day",
+    min_value=1,
+    max_value=n_days,
+    value=ss.day_idx + 1,
+    format="Day %d",
+)
+if day_slider - 1 != ss.day_idx:
+    ss.day_idx = day_slider - 1
+    ss.playing = False
 
 
 @st.fragment(run_every=SPEEDS[ss.speed] if ss.playing else None)
@@ -399,49 +456,47 @@ def render_stage() -> None:
         f'<div class="progress-wrap">'
         f'<div class="progress-head">'
         f'<span><strong>Day {st_day["day_number"]} of {n_days}</strong> · {day:%a %b %d, %Y}</span>'
-        f'<span style="color:#8b949e;">{pct:.0f}% of Q3 window · '
+        f'<span style="color:#8b949e;">{pct:.0f}% of Q3 · '
         f'{len(decs)} decision milestones</span></div>'
         f'<div class="progress-track">'
         f'<div class="progress-fill" style="width:{pct:.2f}%;"></div>{dots_html}</div></div>',
         unsafe_allow_html=True,
     )
 
-    # Current Drive Info + 3 Circular Donut Gauges (Performa-inspired hero card)
+    # Row 1: Drive Info | 3 Donut Gauges | Agent Decisions vs. Failure Box
     row = st_day["today_row"] or st_day["latest_row"] or {}
     poh = row.get("power_on_hours")
-    poh_txt = f"{poh:,.0f} hrs" if poh is not None else "—"
+    poh_txt = f"{poh:,.0f}h" if poh is not None else "—"
     dc, vault, pod = info.get("datacenter", "—"), info.get("vault", "—"), info.get("pod", "—")
-    loc_txt = f"{dc} · {vault} · pod {pod}"
-    lead_txt = f"{st_day['lead_days']} days" if st_day["lead_days"] is not None else "—"
+    loc_txt = f"{dc} / {vault} / p{pod}"
     cap_txt = f"{info.get('capacity_gb', 0):,.0f} GB" if info.get("capacity_gb") else "—"
 
-    left_col, right_col = st.columns([1.05, 1.25], vertical_alignment="center")
+    col_info, col_gauges, col_dec = st.columns([1.0, 1.15, 1.15], vertical_alignment="top")
     badge_esc = html.escape(curated_meta.get("tier_badge", ""))
     model_esc = html.escape(str(info.get("drive_model", "—")))
-    with left_col:
+    with col_info:
         st.markdown(
             f'<div class="panel">'
-            f'<div class="panel-title">Current Drive Info · {badge_esc}</div>'
+            f'<div class="panel-title">Drive Info · {badge_esc}</div>'
             f'<div class="info-grid">'
-            f'<div><div class="kv-label">Drive Serial</div>'
+            f'<div><div class="kv-label">Serial</div>'
             f'<div class="kv-val">{html.escape(drive_id)}</div></div>'
-            f'<div><div class="kv-label">Drive Model</div>'
+            f'<div><div class="kv-label">Model</div>'
             f'<div class="kv-val">{model_esc}</div></div>'
-            f'<div><div class="kv-label">Location (DC / Vault / Pod)</div>'
+            f'<div><div class="kv-label">Location</div>'
             f'<div class="kv-val">{html.escape(loc_txt)}</div></div>'
-            f'<div><div class="kv-label">Capacity / Power-On</div>'
+            f'<div><div class="kv-label">Capacity · Age</div>'
             f'<div class="kv-val">{cap_txt} · {poh_txt}</div></div>'
-            f'<div><div class="kv-label">Agent State</div><div class="kv-val">'
+            f'<div><div class="kv-label">State</div><div class="kv-val">'
             f'<span class="state-pill" style="color:{st_day["state_color"]};">'
             f'{html.escape(st_day["state_label"])}</span></div></div>'
-            f'<div><div class="kv-label">Warning Lead Time</div>'
-            f'<div class="kv-val">{lead_txt}</div></div>'
-            f'</div>'
-            f'<div style="margin-top:0.55rem;font-size:0.8rem;color:#9aa4af;">'
-            f'{html.escape(curated_meta.get("story_note", ""))}</div></div>',
+            f'<div><div class="kv-label">Lead Time</div>'
+            f'<div class="kv-val">{st_day["lead_days"] or "—"} d</div></div>'
+            f'</div></div>',
             unsafe_allow_html=True,
         )
-    with right_col:
+
+    with col_gauges:
         g_cards = []
         for key in ("risk", "guardrails", "trust"):
             g = gauges[key]
@@ -449,7 +504,7 @@ def render_stage() -> None:
             g_cards.append(
                 f'<div class="gauge-card">'
                 f'<div class="gauge-title">{html.escape(g["title"])}</div>'
-                f'{svg}'
+                f"{svg}"
                 f'<div class="gauge-sub">{html.escape(g["sub"])}</div></div>'
             )
         st.markdown(
@@ -459,7 +514,30 @@ def render_stage() -> None:
             unsafe_allow_html=True,
         )
 
-    # MAPE-K 6-Stage Pipeline Stepper
+    dec_head, dec_sub, dec_color = _failure_decision_summary(st_day, info)
+    ev_upto = st_day["events_upto"]
+    if ev_upto.is_empty():
+        ev_html = '<div style="color:#8b949e;font-size:0.73rem;">No actions triggered yet.</div>'
+    else:
+        ev_html = "".join(
+            f'<div class="event-row">'
+            f'<span class="event-date">{e["date"]:%b %d}</span>'
+            f'<span><strong>{html.escape(e["kind"].upper())}</strong> · '
+            f'{html.escape(e["detail"])}</span></div>'
+            for e in ev_upto.tail(3).iter_rows(named=True)
+        )
+    with col_dec:
+        st.markdown(
+            f'<div class="panel">'
+            f'<div class="panel-title">Agent Decision vs. Failure Outcome</div>'
+            f'<div class="decision-box" style="border-left-color:{dec_color};">'
+            f'<div class="decision-head">{html.escape(dec_head)}</div>'
+            f'<div class="decision-sub">{html.escape(dec_sub)}</div></div>'
+            f"{ev_html}</div>",
+            unsafe_allow_html=True,
+        )
+
+    # Row 2: MAPE-K 6-Stage Pipeline Stepper
     cards_html = []
     for step in trace:
         border_c = STATUS_COLORS.get(step["status"], "#30363d")
@@ -470,20 +548,20 @@ def render_stage() -> None:
             f'<div class="mapek-detail">{html.escape(step["detail"])}</div></div>'
         )
     st.markdown(
-        f'<div class="panel"><div class="panel-title">MAPE-K Agent & Reliability Evaluation</div>'
+        f'<div class="panel"><div class="panel-title">MAPE-K Agent & Reliability Pipeline</div>'
         f'<div class="mapek-grid">{"".join(cards_html)}</div></div>',
         unsafe_allow_html=True,
     )
 
-    # 2-Column Glowing Area Charts
+    # Row 3: 3-Column Glowing Area Charts (single row, fits on one screen)
     window = _window_for_mode(ss.time_scale, dates, day, decs)
-    c_left, c_right = st.columns(2)
-    with c_left:
+    c1, c2, c3 = st.columns(3)
+    with c1:
         st.altair_chart(
             _area_chart(
                 series,
                 "p_fail",
-                "Model Failure Risk (p_fail) vs. Action Tiers",
+                "Failure Risk (p_fail) vs. Tiers",
                 "#338ced",
                 day,
                 window,
@@ -493,20 +571,7 @@ def render_stage() -> None:
             ),
             width="stretch",
         )
-        if "current_pending_sector_count" in series.columns:
-            st.altair_chart(
-                _area_chart(
-                    series,
-                    "current_pending_sector_count",
-                    "Pending Sectors (SMART 197)",
-                    "#d29922",
-                    day,
-                    window,
-                    events=events,
-                ),
-                width="stretch",
-            )
-    with c_right:
+    with c2:
         if "reallocated_sector_count" in series.columns:
             st.altair_chart(
                 _area_chart(
@@ -520,55 +585,26 @@ def render_stage() -> None:
                 ),
                 width="stretch",
             )
-        extra_col = next(
-            (
-                col
-                for col in (
-                    "reported_uncorrectable_errors",
-                    "offline_uncorrectable",
-                    "command_timeout",
-                )
-                if col in series.columns and series[col].fill_null(0).sum() > 0
-            ),
-            "offline_uncorrectable" if "offline_uncorrectable" in series.columns else None,
+    with c3:
+        third_col = (
+            "current_pending_sector_count"
+            if "current_pending_sector_count" in series.columns
+            and series["current_pending_sector_count"].fill_null(0).sum() > 0
+            else "reported_uncorrectable_errors"
         )
-        if extra_col:
+        if third_col in series.columns:
             st.altair_chart(
                 _area_chart(
                     series,
-                    extra_col,
-                    sd.SMART_LABELS.get(extra_col, extra_col),
-                    "#9887ef",
+                    third_col,
+                    sd.SMART_LABELS.get(third_col, third_col),
+                    "#d29922" if third_col == "current_pending_sector_count" else "#9887ef",
                     day,
                     window,
                     events=events,
                 ),
                 width="stretch",
             )
-
-    # Chronological Event & Audit Log up to current day
-    ev_upto = st_day["events_upto"]
-    if ev_upto.is_empty():
-        log_html = (
-            '<div style="color:#8b949e;font-size:0.84rem;">'
-            "No agent or failure events yet up to this day.</div>"
-        )
-    else:
-        rows_html = []
-        for e in ev_upto.iter_rows(named=True):
-            rows_html.append(
-                f'<div class="event-row">'
-                f'<span class="event-date">{e["date"]:%b %d}</span>'
-                f'<span><strong>{html.escape(e["kind"].upper())}</strong> · '
-                f'{html.escape(e["detail"])}</span></div>'
-            )
-        log_html = "".join(rows_html)
-    st.markdown(
-        f'<div class="panel">'
-        f'<div class="panel-title">Decision & Audit Trail (Up to {day:%b %d})</div>'
-        f'{log_html}</div>',
-        unsafe_allow_html=True,
-    )
 
 
 render_stage()
