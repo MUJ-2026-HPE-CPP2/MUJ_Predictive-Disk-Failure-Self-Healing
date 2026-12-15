@@ -121,6 +121,16 @@ demo-q3-app:
 demo-q3-package:
 	scripts/package_demo.sh $(ARGS)
 
+# Standalone single-drive 90-day MAPE-K story demo (warn / cordon / migrate / drain).
+demo-drive-story:
+	uv run python -m pipelines.build_drive_story $(ARGS)
+
+demo-drive-app:
+	uv run streamlit run src/dashboards/drive_story/app.py
+
+demo-drive-package:
+	scripts/package_drive_demo.sh $(ARGS)
+
 # --- the agent's validation evidence on the chronological run (runbook 1.1.9) ----------------
 # Point-in-time snapshots on the validation window, 30-day horizon, and the knowledge store, both from the
 # frozen seed-0 stack scorer (CHRONO_FREEZE) and its score table. Validation window only: the horizon of the
