@@ -1,8 +1,8 @@
 """Single-Drive 90-Day MAPE-K Story (`make demo-drive-app`).
 
-A Performa-inspired dark telemetry dashboard designed to fit on a single screen without
-scrolling, playing back a curated hard disk's 92-day Q3 2026 journey—SMART counters,
-model `p_fail`, MAPE-K evaluation, guardrails, and failure-outcome decisions day by day.
+A Performa-inspired dark telemetry dashboard optimized for WQHD (2560x1440) full-screen
+browsers, playing back a curated hard disk's 92-day Q3 2026 journey—SMART counters,
+model `p_fail`, isometric pod migration simulation, MAPE-K evaluation, and guardrails.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import html
 import math
+from typing import Any
 
 import altair as alt
 import polars as pl
@@ -34,94 +35,106 @@ CSS = """
 .stApp { background-color: #111418; color: #e6edf3; }
 header[data-testid="stHeader"] { background: transparent; height: 2.2rem; }
 .block-container {
-  padding-top: 2.3rem; padding-bottom: 0.4rem; padding-left: 1.2rem; padding-right: 1.2rem;
-  max-width: 1520px;
+  padding-top: 2.35rem; padding-bottom: 0.6rem; padding-left: 1.5rem; padding-right: 1.5rem;
+  max-width: 2440px;
 }
-div[data-testid="stVerticalBlock"] { gap: 0.42rem; }
+div[data-testid="stVerticalBlock"] { gap: 0.55rem; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0.35rem 0.75rem;
-  background: #181c22; border: 1px solid #2d333b; border-radius: 7px;
+  padding: 0.45rem 0.9rem;
+  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
 }
-.brand { font-size: 1.02rem; font-weight: 700; color: #e6edf3; }
+.brand { font-size: 1.12rem; font-weight: 700; color: #e6edf3; }
 .brand span { color: #338ced; font-weight: 600; }
 .range-pill {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.76rem; color: #9aa4af; background: #111418;
-  border: 1px solid #2d333b; border-radius: 5px; padding: 0.14rem 0.5rem;
+  font-size: 0.82rem; color: #9aa4af; background: #111418;
+  border: 1px solid #2d333b; border-radius: 6px; padding: 0.18rem 0.6rem;
 }
 .panel {
-  background: #181c22; border: 1px solid #2d333b; border-radius: 7px;
-  padding: 0.55rem 0.75rem; height: 100%;
+  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
+  padding: 0.65rem 0.85rem; height: 100%;
 }
 .panel-title {
-  font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.06em; color: #8b949e; margin-bottom: 0.35rem;
+  font-size: 0.74rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.06em; color: #8b949e; margin-bottom: 0.45rem;
 }
 .info-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.3rem 0.8rem;
+  gap: 0.4rem 0.9rem;
 }
-.kv-label { font-size: 0.67rem; color: #8b949e; line-height: 1.1; }
+.kv-label { font-size: 0.7rem; color: #8b949e; line-height: 1.15; }
 .kv-val {
-  font-size: 0.8rem; font-weight: 600; color: #e6edf3; line-height: 1.25;
+  font-size: 0.86rem; font-weight: 600; color: #e6edf3; line-height: 1.25;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .state-pill {
-  display: inline-block; padding: 0.08rem 0.45rem; border-radius: 999px;
-  font-size: 0.72rem; font-weight: 600; border: 1px solid currentColor;
+  display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px;
+  font-size: 0.76rem; font-weight: 600; border: 1px solid currentColor;
 }
 .gauges-row {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem; align-items: center; text-align: center;
+  gap: 0.55rem; align-items: center; text-align: center;
 }
 .gauge-card {
-  background: #13171d; border: 1px solid #262c34; border-radius: 6px;
-  padding: 0.35rem 0.25rem;
+  background: #13171d; border: 1px solid #262c34; border-radius: 7px;
+  padding: 0.45rem 0.3rem;
 }
-.gauge-title { font-size: 0.69rem; font-weight: 600; color: #c9d1d9; margin-bottom: 0.1rem; }
-.gauge-sub { font-size: 0.65rem; color: #8b949e; margin-top: 0.05rem; line-height: 1.15; }
+.gauge-title { font-size: 0.74rem; font-weight: 600; color: #c9d1d9; margin-bottom: 0.15rem; }
+.gauge-sub { font-size: 0.69rem; color: #8b949e; margin-top: 0.1rem; line-height: 1.2; }
+.sim-wrap {
+  background: #13171d; border: 1px solid #262c34; border-radius: 7px;
+  padding: 0.45rem 0.6rem; text-align: center;
+}
+.sim-bar-track {
+  height: 9px; background: #21262d; border-radius: 999px; overflow: hidden;
+  border: 1px solid #30363d; margin: 0.25rem 0 0.2rem;
+}
+.sim-bar-fill {
+  height: 100%; border-radius: 999px; transition: width 0.25s ease;
+}
+.sim-caption { font-size: 0.73rem; color: #9aa4af; }
 .decision-box {
   background: #13171d; border: 1px solid #262c34; border-left-width: 3px;
-  border-radius: 6px; padding: 0.4rem 0.55rem; margin-bottom: 0.35rem;
+  border-radius: 6px; padding: 0.45rem 0.6rem; margin-bottom: 0.4rem;
 }
-.decision-head { font-size: 0.82rem; font-weight: 700; color: #e6edf3; }
-.decision-sub { font-size: 0.72rem; color: #9aa4af; margin-top: 0.1rem; line-height: 1.25; }
+.decision-head { font-size: 0.86rem; font-weight: 700; color: #e6edf3; }
+.decision-sub { font-size: 0.75rem; color: #9aa4af; margin-top: 0.12rem; line-height: 1.25; }
 .event-row {
-  display: flex; gap: 0.45rem; align-items: baseline;
-  padding: 0.2rem 0; border-bottom: 1px solid #21262d; font-size: 0.73rem;
+  display: flex; gap: 0.5rem; align-items: baseline;
+  padding: 0.22rem 0; border-bottom: 1px solid #21262d; font-size: 0.76rem;
 }
 .event-date {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #8b949e; min-width: 48px; font-size: 0.7rem;
+  color: #8b949e; min-width: 50px; font-size: 0.72rem;
 }
 .mapek-grid {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.42rem;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.55rem;
 }
 .mapek-card {
   background: #13171d; border: 1px solid #2d333b; border-top-width: 3px;
-  border-radius: 6px; padding: 0.38rem 0.5rem;
+  border-radius: 7px; padding: 0.48rem 0.65rem;
 }
-.mapek-stage { font-size: 0.66rem; font-weight: 700; color: #8b949e; text-transform: uppercase; }
-.mapek-head { font-size: 0.78rem; font-weight: 700; color: #e6edf3; margin: 0.1rem 0 0.05rem; }
-.mapek-detail { font-size: 0.68rem; color: #9aa4af; line-height: 1.2; }
+.mapek-stage { font-size: 0.7rem; font-weight: 700; color: #8b949e; text-transform: uppercase; }
+.mapek-head { font-size: 0.84rem; font-weight: 700; color: #e6edf3; margin: 0.14rem 0 0.08rem; }
+.mapek-detail { font-size: 0.72rem; color: #9aa4af; line-height: 1.25; }
 .progress-wrap {
-  background: #181c22; border: 1px solid #2d333b; border-radius: 7px;
-  padding: 0.35rem 0.75rem;
+  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
+  padding: 0.42rem 0.9rem;
 }
 .progress-head {
   display: flex; justify-content: space-between; align-items: center;
-  font-size: 0.76rem; margin-bottom: 0.22rem;
+  font-size: 0.82rem; margin-bottom: 0.28rem;
 }
 .progress-track {
-  position: relative; height: 6px; background: #262c34; border-radius: 999px;
+  position: relative; height: 7px; background: #262c34; border-radius: 999px;
 }
 .progress-fill {
   height: 100%; border-radius: 999px;
   background: linear-gradient(90deg, #2ea043, #338ced);
 }
 .milestone-dot {
-  position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px;
+  position: absolute; top: -3px; width: 13px; height: 13px; margin-left: -6.5px;
   border-radius: 50%; border: 2px solid #181c22;
 }
 </style>
@@ -144,20 +157,102 @@ def get_bundle() -> sd.StoryBundle:
 
 
 def _donut_svg(ratio: float, display: str, color: str) -> str:
-    r = 30
+    r = 34
     c = 2 * math.pi * r
     clamped = max(0.0, min(1.0, ratio))
     dash = clamped * c
     gap = c - dash
     return (
-        f'<svg width="78" height="78" viewBox="0 0 78 78">'
-        f'<circle cx="39" cy="39" r="{r}" fill="none" stroke="#262c34" stroke-width="8"/>'
-        f'<circle cx="39" cy="39" r="{r}" fill="none" stroke="{color}" stroke-width="8" '
+        f'<svg width="88" height="88" viewBox="0 0 88 88">'
+        f'<circle cx="44" cy="44" r="{r}" fill="none" stroke="#262c34" stroke-width="9"/>'
+        f'<circle cx="44" cy="44" r="{r}" fill="none" stroke="{color}" stroke-width="9" '
         f'stroke-dasharray="{dash:.2f} {gap:.2f}" stroke-linecap="round" '
-        f'transform="rotate(-90 39 39)"/>'
-        f'<text x="39" y="43" text-anchor="middle" fill="#e6edf3" '
-        f'font-size="12.5" font-weight="700" font-family="ui-monospace, monospace">'
+        f'transform="rotate(-90 44 44)"/>'
+        f'<text x="44" y="49" text-anchor="middle" fill="#e6edf3" '
+        f'font-size="13.5" font-weight="700" font-family="ui-monospace, monospace">'
         f"{html.escape(display)}</text></svg>"
+    )
+
+
+def _isometric_hdd_svg(
+    x: int, y: int, led_color: str, *, glow: bool = False, dim: bool = False
+) -> str:
+    """Render one isometric 3D hard disk drive at `(x, y)`."""
+    opacity = "0.48" if dim else "1.0"
+    filter_attr = ' filter="url(#targetGlow)"' if glow else ""
+    stroke_c = led_color if glow else "#334155"
+    stroke_w = "1.8" if glow else "1.1"
+    return (
+        f'<g transform="translate({x},{y})" opacity="{opacity}"{filter_attr}>'
+        f'<polygon points="0,14 10,8 10,82 0,88" fill="#1b222c" stroke="#2d3643" stroke-width="1"/>'
+        f'<polygon points="0,14 48,0 58,4 10,18" fill="#2b3544" stroke="#374354" stroke-width="1"/>'
+        f'<polygon points="10,18 58,4 58,78 10,92" fill="#202834" '
+        f'stroke="{stroke_c}" stroke-width="{stroke_w}"/>'
+        f'<ellipse cx="34" cy="46" rx="15" ry="19" fill="#2b3647" '
+        f'stroke="#3c4a60" stroke-width="1"/>'
+        f'<ellipse cx="34" cy="46" rx="5" ry="6.5" fill="#181f29"/>'
+        f'<line x1="22" y1="68" x2="33" y2="48" stroke="#94a3b8" '
+        f'stroke-width="2.2" stroke-linecap="round"/>'
+        f'<polygon points="14,68 25,65 27,76 16,80" fill="{led_color}"/>'
+        f"</g>"
+    )
+
+
+def _isometric_pod_svg(sim: dict[str, Any]) -> str:
+    """Render a 5-drive isometric pod array with the target drive in the center bay."""
+    state = sim["state"]
+    c = sim["color"]
+    dim_center = state == "prevented"
+    glow_center = state != "healthy"
+
+    badge_map = {
+        "warned": ("!", "#d29922"),
+        "review": ("✋", "#9887ef"),
+        "cordon": ("🔒", "#338ced"),
+        "migrate": ("⇄", "#338ced"),
+        "drain": ("⏏", "#dc3c3d"),
+        "prevented": ("✓", "#0aac23"),
+        "warned_failure": ("!", "#dc3c3d"),
+    }
+    badge_txt, badge_bg = badge_map.get(state, ("", ""))
+
+    drives_svg = [
+        _isometric_hdd_svg(12, 24, "#0aac23"),
+        _isometric_hdd_svg(82, 24, "#0aac23"),
+        _isometric_hdd_svg(152, 20, c, glow=glow_center, dim=dim_center),
+        _isometric_hdd_svg(222, 24, "#0aac23"),
+        _isometric_hdd_svg(292, 24, "#0aac23"),
+    ]
+
+    badge_svg = ""
+    if badge_txt:
+        badge_svg = (
+            f'<circle cx="186" cy="14" r="11" fill="{badge_bg}" stroke="#13171d" stroke-width="2"/>'
+            f'<text x="186" y="18.5" text-anchor="middle" fill="#ffffff" '
+            f'font-size="12" font-weight="800">{html.escape(badge_txt)}</text>'
+        )
+
+    flow_svg = ""
+    if sim["flow_active"]:
+        flow_svg = (
+            '<path d="M150,62 Q125,44 106,58" fill="none" stroke="#338ced" stroke-width="2" '
+            'stroke-dasharray="4 3"/>'
+            '<path d="M214,62 Q238,44 256,58" fill="none" stroke="#338ced" stroke-width="2" '
+            'stroke-dasharray="4 3"/>'
+        )
+
+    return (
+        '<svg viewBox="0 0 364 122" width="100%" style="max-height:118px;">'
+        "<defs>"
+        '<filter id="targetGlow" x="-30%" y="-30%" width="160%" height="160%">'
+        '<feDropShadow dx="0" dy="0" stdDeviation="4.5" '
+        f'flood-color="{c}" flood-opacity="0.85"/>'
+        "</filter>"
+        "</defs>"
+        f"{''.join(drives_svg)}"
+        f"{flow_svg}"
+        f"{badge_svg}"
+        "</svg>"
     )
 
 
@@ -187,13 +282,13 @@ def _area_chart(
         "date:T",
         title=None,
         scale=alt.Scale(domain=[window[0].isoformat(), window[1].isoformat()]),
-        axis=alt.Axis(format="%b %d", grid=False, labelColor="#8b949e", labelFontSize=10),
+        axis=alt.Axis(format="%b %d", grid=False, labelColor="#8b949e", labelFontSize=11),
     )
 
     area = (
         alt.Chart(pdf)
         .mark_area(
-            line={"color": color, "width": 2.0},
+            line={"color": color, "width": 2.2},
             color=alt.Gradient(
                 gradient="linear",
                 stops=[
@@ -224,7 +319,7 @@ def _area_chart(
         t_df = pl.DataFrame(t_rows).to_pandas()
         layers.append(
             alt.Chart(t_df)
-            .mark_rule(strokeDash=[4, 4], strokeWidth=1.0, opacity=0.75)
+            .mark_rule(strokeDash=[4, 4], strokeWidth=1.1, opacity=0.75)
             .encode(
                 y="y:Q",
                 color=alt.Color(
@@ -247,22 +342,22 @@ def _area_chart(
         if not ev_pdf.empty:
             layers.append(
                 alt.Chart(ev_pdf)
-                .mark_rule(strokeDash=[2, 2], strokeWidth=1.3, color="#9887ef", opacity=0.8)
+                .mark_rule(strokeDash=[2, 2], strokeWidth=1.4, color="#9887ef", opacity=0.8)
                 .encode(x="date:T", tooltip=["date:T", "kind:N"])
             )
 
     cursor_df = pl.DataFrame({"date": [day]}).to_pandas()
     layers.append(
         alt.Chart(cursor_df)
-        .mark_rule(color="#e6edf3", strokeWidth=1.8, opacity=0.95)
+        .mark_rule(color="#e6edf3", strokeWidth=2.0, opacity=0.95)
         .encode(x="date:T")
     )
 
     return (
         alt.layer(*layers)
         .properties(
-            height=165,
-            title=alt.Title(title, color="#e6edf3", fontSize=12, anchor="start"),
+            height=240,
+            title=alt.Title(title, color="#e6edf3", fontSize=13, anchor="start"),
         )
         .configure_view(strokeWidth=0, fill="#181c22")
         .configure_axis(gridColor="#262c34", tickColor="#262c34", labelColor="#8b949e")
@@ -284,7 +379,7 @@ def _window_for_mode(
 
 
 def _failure_decision_summary(
-    st_day: dict[str, object], info: dict[str, object]
+    st_day: dict[str, Any], info: dict[str, Any]
 ) -> tuple[str, str, str]:
     """Summarize the agent's decision relative to the drive's failure."""
     fail_date = info.get("failure_date")
@@ -327,7 +422,7 @@ def _failure_decision_summary(
     if state == "warned":
         return (
             "ON WATCH (WARN Tier)",
-            f"Monitoring closely; scheduled failure date in dataset: {fail_str}.",
+            f"Monitoring closely; dataset failure date: {fail_str}.",
             "#d29922",
         )
     return (
@@ -349,7 +444,7 @@ ss.setdefault("playing", False)
 ss.setdefault("speed", "2×")
 ss.setdefault("time_scale", "Full 90 Days")
 
-# Top brand header (always visible below Streamlit's compact header)
+# Top brand header
 st.markdown(
     f'<div class="topbar">'
     f'<div class="brand">DiskGuard · <span>Single-Drive 90-Day MAPE-K Telemetry</span></div>'
@@ -365,7 +460,7 @@ drive_options = {
 }
 
 c_drv, c_scale, c_spd, c_play, c_prev, c_next, c_jump, c_scrub = st.columns(
-    [2.6, 1.25, 0.7, 0.85, 0.5, 0.5, 1.1, 1.5], vertical_alignment="bottom"
+    [2.6, 1.2, 0.65, 0.8, 0.45, 0.45, 1.05, 1.8], vertical_alignment="bottom"
 )
 chosen_label = c_drv.selectbox(
     "Hard Disk",
@@ -438,6 +533,7 @@ def render_stage() -> None:
     info = sd.drive_info(drive_id, bundle)
     st_day = sd.drive_daily_state(drive_id, bundle, day)
     gauges = sd.drive_gauges(drive_id, bundle, day)
+    sim = sd.pod_simulation_state(drive_id, bundle, day)
     trace = sd.mapek_trace(drive_id, bundle, day)
     series = sd.drive_series(drive_id, bundle)
     events = sd.drive_events(drive_id, bundle)
@@ -463,7 +559,7 @@ def render_stage() -> None:
         unsafe_allow_html=True,
     )
 
-    # Row 1: Drive Info | 3 Donut Gauges | Agent Decisions vs. Failure Box
+    # Row 1 (WQHD 4 columns): Drive Info | 3 Donut Gauges | Isometric Pod Sim | Decision vs Failure
     row = st_day["today_row"] or st_day["latest_row"] or {}
     poh = row.get("power_on_hours")
     poh_txt = f"{poh:,.0f}h" if poh is not None else "—"
@@ -471,7 +567,9 @@ def render_stage() -> None:
     loc_txt = f"{dc} / {vault} / p{pod}"
     cap_txt = f"{info.get('capacity_gb', 0):,.0f} GB" if info.get("capacity_gb") else "—"
 
-    col_info, col_gauges, col_dec = st.columns([1.0, 1.15, 1.15], vertical_alignment="top")
+    col_info, col_gauges, col_sim, col_dec = st.columns(
+        [0.95, 1.15, 1.15, 1.05], vertical_alignment="top"
+    )
     badge_esc = html.escape(curated_meta.get("tier_badge", ""))
     model_esc = html.escape(str(info.get("drive_model", "—")))
     with col_info:
@@ -514,10 +612,26 @@ def render_stage() -> None:
             unsafe_allow_html=True,
         )
 
+    with col_sim:
+        pod_svg = _isometric_pod_svg(sim)
+        bar_pct = sim["progress"] * 100
+        st.markdown(
+            f'<div class="panel">'
+            f'<div class="panel-title">Pod Simulation · 5-Drive Replication Group</div>'
+            f'<div class="sim-wrap">{pod_svg}'
+            f'<div class="sim-bar-track">'
+            f'<div class="sim-bar-fill" '
+            f'style="width:{bar_pct:.0f}%;background:{sim["color"]};"></div>'
+            f"</div>"
+            f'<div class="sim-caption">{html.escape(sim["label"])}</div>'
+            f'</div></div>',
+            unsafe_allow_html=True,
+        )
+
     dec_head, dec_sub, dec_color = _failure_decision_summary(st_day, info)
     ev_upto = st_day["events_upto"]
     if ev_upto.is_empty():
-        ev_html = '<div style="color:#8b949e;font-size:0.73rem;">No actions triggered yet.</div>'
+        ev_html = '<div style="color:#8b949e;font-size:0.75rem;">No actions triggered yet.</div>'
     else:
         ev_html = "".join(
             f'<div class="event-row">'
@@ -553,7 +667,7 @@ def render_stage() -> None:
         unsafe_allow_html=True,
     )
 
-    # Row 3: 3-Column Glowing Area Charts (single row, fits on one screen)
+    # Row 3: 3-Column Glowing Area Charts
     window = _window_for_mode(ss.time_scale, dates, day, decs)
     c1, c2, c3 = st.columns(3)
     with c1:

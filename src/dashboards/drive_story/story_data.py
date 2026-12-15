@@ -447,3 +447,52 @@ def mapek_trace(drive_id: str, bundle: StoryBundle, day: dt.date) -> list[dict[s
             "detail": val_detail,
         },
     ]
+
+
+def pod_simulation_state(drive_id: str, bundle: StoryBundle, day: dt.date) -> dict[str, Any]:
+    """Compute live isometric pod simulation state (migration progress & quorum) for `day`."""
+    st = drive_daily_state(drive_id, bundle, day)
+    state = st["state"]
+    tier = st["last_action_tier"]
+    act_date = st["last_action_date"]
+
+    if state == "prevented":
+        progress = 1.0
+        sim_label = "Data safely evacuated · Quorum 5/5 intact"
+        flow_active = False
+    elif state in ("migrate", "drain") and act_date is not None:
+        elapsed = (day - act_date).days
+        # Animate evacuation progress across the days following migrate/drain
+        progress = min(1.0, max(0.25, (elapsed + 1) / 4.0))
+        pct = int(progress * 100)
+        sim_label = f"Evacuating blocks to peer drives ({pct}%)"
+        flow_active = progress < 1.0
+    elif state == "cordon":
+        progress = 0.5
+        sim_label = "Writes blocked (read-only) · Quorum 5/5"
+        flow_active = False
+    elif state == "review":
+        progress = 0.15
+        sim_label = f"Drain paused ({st['blocked_rule']}) · Awaiting operator"
+        flow_active = False
+    elif state == "warned":
+        progress = 0.0
+        sim_label = "Elevated SMART risk · Monitoring replication group"
+        flow_active = False
+    elif state == "warned_failure":
+        progress = 0.0
+        sim_label = "Drive failed before evacuation · Degraded rebuild"
+        flow_active = False
+    else:
+        progress = 0.0
+        sim_label = "All 5 pod drives nominal · Quorum 5/5"
+        flow_active = False
+
+    return {
+        "state": state,
+        "tier": tier,
+        "color": st["state_color"],
+        "progress": progress,
+        "label": sim_label,
+        "flow_active": flow_active,
+    }

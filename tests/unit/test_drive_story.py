@@ -54,3 +54,16 @@ def test_guardrail_stop_and_human_approval_trace() -> None:
     st_ok = sd.drive_daily_state("ZHZ3EXFH", bundle, day_ok)
     assert st_ok["review_approved"] is True
     assert st_ok["state"] == "drain"
+
+
+def test_pod_simulation_state_transitions() -> None:
+    bundle = sd.load_story_bundle()
+    sim_active = sd.pod_simulation_state("98N0B00WV97G", bundle, dt.date(2026, 7, 2))
+    assert sim_active["state"] == "migrate"
+    assert sim_active["flow_active"] is True
+    assert 0.0 < sim_active["progress"] < 1.0
+
+    sim_done = sd.pod_simulation_state("98N0B00WV97G", bundle, dt.date(2026, 8, 1))
+    assert sim_done["state"] == "prevented"
+    assert sim_done["progress"] == 1.0
+    assert sim_done["flow_active"] is False
