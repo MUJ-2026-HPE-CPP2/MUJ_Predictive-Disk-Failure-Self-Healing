@@ -1,0 +1,45 @@
+:root {
+  --bg-canvas: #0b0f14;
+  --bg-surface: #11161d;
+  --bg-panel: #161c24;
+  --bg-elevated: #1c242e;
+  --bg-hover: #212a36;
+
+  --border-subtle: #252e3a;
+  --border-strong: #344050;
+
+  --text-primary: #e6edf3;
+  --text-secondary: #9aa4af;
+  --text-muted: #6c7785;
+
+  /* Restrained HPE Green accent */
+  --hpe-green: #01a982;
+  --hpe-green-dim: rgba(1, 169, 130, 0.14);
+  --hpe-green-border: rgba(1, 169, 130, 0.35);
+
+  /* Semantic status palette aligned with src/dashboards/demo/components.py */
+  --status-good: #0aac23;
+  --status-good-bg: rgba(10, 172, 35, 0.14);
+  --status-protected: #338ced;
+  --status-protected-bg: rgba(51, 140, 237, 0.14);
+  --status-watch: #d28e05;
+  --status-watch-bg: rgba(210, 142, 5, 0.15);
+  --status-review: #9887ef;
+  --status-review-bg: rgba(152, 135, 239, 0.16);
+  --status-serious: #f18a59;
+  --status-serious-bg: rgba(241, 138, 89, 0.15);
+  --status-critical: #dc3c3d;
+  --status-critical-bg: rgba(220, 60, 61, 0.16);
+  --status-muted: #5b6573;
+  --status-muted-bg: rgba(91, 101, 115, 0.18);
+
+  --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+
+  --sidebar-width: 248px;
+  --header-height: 64px;
+}
