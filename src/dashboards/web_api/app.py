@@ -12,12 +12,14 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from src.dashboards.web_api import intake
 from src.dashboards.web_api.flow import flow_day
+from src.dashboards.web_api.operator import OperatorService
 from src.dashboards.web_api.service import ReplayService
 
 STATIC_DIR = Path(os.environ.get("WEB_STATIC_DIR", "web/dist"))
@@ -34,6 +36,95 @@ def create_app(
     )
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.state.service = svc
+    ops = OperatorService(svc)
+
+    def ops_day(i: str) -> int:
+        try:
+            return ops.day_index(i)
+        except (ValueError, IndexError) as e:
+            raise HTTPException(404, str(e)) from e
+
+    # --- operator console (read-only, recorded replay) ---------------------------------
+
+    @app.get("/api/operator/meta")
+    def operator_meta() -> dict[str, Any]:
+        return ops.meta()
+
+    @app.get("/api/operator/day/{i}")
+    def operator_day(i: str) -> dict[str, Any]:
+        return ops.day(ops_day(i))
+
+    @app.get("/api/operator/logs/{i}")
+    def operator_logs(
+        i: str,
+        q: str = "",
+        site: str = "",
+        risk: str = "",
+        sort: str = "risk",
+        page: int = Query(1, ge=1),
+        size: int = Query(50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        return ops.logs(ops_day(i), q=q, site=site, risk=risk, sort=sort, page=page, size=size)
+
+    @app.get("/api/operator/history")
+    def operator_history() -> dict[str, Any]:
+        return ops.history()
+
+    @app.get("/api/operator/fleet-layout")
+    def operator_fleet_layout() -> dict[str, Any]:
+        return ops.fleet_layout()
+
+    @app.get("/api/operator/heatmap/{i}")
+    def operator_heatmap(i: str) -> dict[str, Any]:
+        return ops.heatmap(ops_day(i))
+
+    @app.get("/api/operator/drive/{drive_id}")
+    def operator_drive(drive_id: str, day_: str = Query("0", alias="day")) -> dict[str, Any]:
+        try:
+            return ops.drive(drive_id, ops_day(day_))
+        except KeyError as e:
+            raise HTTPException(404, f"no drive {drive_id}") from e
+
+    # --- daily drive-log intake ---------------------------------------------------------
+    # Stores uploads under data/intake/ only. Never writes the replay, score cache or audit.
+
+    @app.post("/api/intake/upload")
+    async def intake_upload(request: Request, filename: str = "upload.csv") -> dict[str, Any]:
+        import io
+
+        body = await request.body()
+        if not body:
+            raise HTTPException(400, "empty upload")
+        return intake.receive(io.BytesIO(body), filename)
+
+    @app.get("/api/intake")
+    def intake_list() -> list[dict[str, Any]]:
+        return intake.list_imports()
+
+    @app.get("/api/intake/{iid}")
+    def intake_get(iid: str) -> dict[str, Any]:
+        r = intake.get(iid)
+        if r is None:
+            raise HTTPException(404, "no such import")
+        return r
+
+    @app.post("/api/intake/{iid}/score")
+    def intake_score(iid: str) -> dict[str, Any]:
+        if intake.get(iid) is None:
+            raise HTTPException(404, "no such import")
+        return intake.score_import(iid, svc)
+
+    @app.get("/api/intake/{iid}/logs")
+    def intake_logs(
+        iid: str,
+        page: int = Query(1, ge=1),
+        size: int = Query(50, ge=1, le=200),
+        q: str = "",
+        site: str = "",
+    ) -> dict[str, Any]:
+        if intake.get(iid) is None:
+            raise HTTPException(404, "no such import")
+        return intake.logs(iid, page=page, size=size, q=q, site=site)
 
     def day(i: str) -> int:
         try:
