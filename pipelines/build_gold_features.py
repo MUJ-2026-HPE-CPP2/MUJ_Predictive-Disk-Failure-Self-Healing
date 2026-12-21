@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import gc
+import hashlib
 import json
 import math
 import os
@@ -711,6 +712,8 @@ def main() -> None:
         prepare_manifest = json.loads((tmp_dir / PREPARE_MANIFEST_NAME).read_text())
         reference_manifest = {
             "feature_version": int(features_config["version"]),
+            "features_config_sha256": hashlib.sha256(FEATURES_CONFIG_PATH.read_bytes()).hexdigest(),
+            "data_config_sha256": hashlib.sha256(DATA_CONFIG_PATH.read_bytes()).hexdigest(),
             "feature_stats_cutoff_exclusive": (
                 feature_stats_cutoff().isoformat() if feature_stats_cutoff() else None
             ),
