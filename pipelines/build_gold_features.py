@@ -83,6 +83,7 @@ from src.features.velocity import (
 )
 from src.features.windows import add_rolling_aggregates
 from src.labels.splits import feature_stats_cutoff as _feature_stats_cutoff
+from src.models.features import select_feature_columns
 from src.logging_config import configure_logging, get_logger
 from src.resource_limits import apply_memory_limit_from_config
 
@@ -502,6 +503,8 @@ def _stage_finalize(tmp_dir: Path, gold_batch_paths: list[Path], out_path: Path)
     if cutoff is not None:
         zscore_source = zscore_source.filter(pl.col("date") < cutoff)
     zscore_stats = model_family_zscore_stats(zscore_source, zscore_plan) if zscore_plan else None
+    if zscore_stats is not None:
+        zscore_stats.write_parquet(tmp_dir / "model_family_zscore_stats.parquet", compression="zstd")
     _log_stage(
         "model_family_zscore_stats_computed",
         t0,
@@ -675,6 +678,45 @@ def main() -> None:
             str(out_path),
         )
         result = json.loads((tmp_dir / FINALIZE_RESULT_NAME).read_text())
+
+        # Daily inference must apply the SAME fleet-wide reference statistics
+        # used when these features were built. Recomputing them on an uploaded
+        # day (or on the current fleet) changes the model inputs and can leak
+        # future fleet composition into historical scores. Export the exact
+        # training-cutoff artifacts beside the gold table for inference.
+        reference_dir = (
+            Path(data_config["gold_dir"]) / "feature_reference"
+            / f"v{features_config['version']}"
+        )
+        reference_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(expected_path, reference_dir / "expected_by_model.parquet")
+        zscore_path = tmp_dir / "model_family_zscore_stats.parquet"
+        if zscore_path.exists():
+            shutil.copy2(zscore_path, reference_dir / "model_family_zscore_stats.parquet")
+        elif (reference_dir / "model_family_zscore_stats.parquet").exists():
+            (reference_dir / "model_family_zscore_stats.parquet").unlink()
+
+        schema = pl.scan_parquet(out_path).collect_schema()
+        empty_gold = pl.DataFrame(schema=schema)
+        reference_manifest = {
+            "feature_version": int(features_config["version"]),
+            "feature_stats_cutoff_exclusive": (
+                feature_stats_cutoff().isoformat() if feature_stats_cutoff() else None
+            ),
+            "model_feature_columns": select_feature_columns(empty_gold),
+            "gold_columns": schema.names(),
+            "reference_files": [
+                "expected_by_model.parquet",
+                *(
+                    ["model_family_zscore_stats.parquet"]
+                    if zscore_path.exists()
+                    else []
+                ),
+            ],
+        }
+        manifest_tmp = reference_dir / ".manifest.json.tmp"
+        manifest_tmp.write_text(json.dumps(reference_manifest, indent=2))
+        os.replace(manifest_tmp, reference_dir / "manifest.json")
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
