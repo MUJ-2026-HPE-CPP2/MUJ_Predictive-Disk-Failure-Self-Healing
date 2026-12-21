@@ -716,6 +716,7 @@ def main() -> None:
                 FEATURES_CONFIG_PATH.read_bytes()
             ).hexdigest(),
             "data_config_sha256": hashlib.sha256(DATA_CONFIG_PATH.read_bytes()).hexdigest(),
+            "model_config_sha256": hashlib.sha256(MODEL_CONFIG_PATH.read_bytes()).hexdigest(),
             "feature_stats_cutoff_exclusive": (
                 feature_stats_cutoff().isoformat() if feature_stats_cutoff() else None
             ),
