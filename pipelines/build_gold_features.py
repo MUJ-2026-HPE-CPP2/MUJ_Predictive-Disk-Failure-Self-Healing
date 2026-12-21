@@ -711,6 +711,7 @@ def main() -> None:
                 feature_stats_cutoff().isoformat() if feature_stats_cutoff() else None
             ),
             "model_feature_columns": select_feature_columns(empty_gold),
+            "available_attributes": result["attributes"],
             "gold_columns": schema.names(),
             "reference_files": [
                 "expected_by_model.parquet",
