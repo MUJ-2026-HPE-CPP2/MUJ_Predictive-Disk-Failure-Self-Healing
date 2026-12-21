@@ -705,13 +705,15 @@ def main() -> None:
 
         schema = pl.scan_parquet(out_path).collect_schema()
         empty_gold = pl.DataFrame(schema=schema)
+        prepare_manifest = json.loads((tmp_dir / PREPARE_MANIFEST_NAME).read_text())
         reference_manifest = {
             "feature_version": int(features_config["version"]),
             "feature_stats_cutoff_exclusive": (
                 feature_stats_cutoff().isoformat() if feature_stats_cutoff() else None
             ),
             "model_feature_columns": select_feature_columns(empty_gold),
-            "available_attributes": result["attributes"],
+            "canonical_attribute_names": prepare_manifest["attribute_names"],
+            "priority_attributes": result["attributes"],
             "gold_columns": schema.names(),
             "reference_files": [
                 "expected_by_model.parquet",
