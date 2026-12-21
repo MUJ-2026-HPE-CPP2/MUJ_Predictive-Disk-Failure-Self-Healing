@@ -12,7 +12,6 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
-from filelock import FileLock
 from langgraph.checkpoint.memory import InMemorySaver
 
 from data_contracts.schemas import ActionTier, FeatureMaturity
