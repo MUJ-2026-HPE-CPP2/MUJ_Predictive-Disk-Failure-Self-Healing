@@ -52,6 +52,7 @@ import datetime as dt
 import gc
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -83,8 +84,8 @@ from src.features.velocity import (
 )
 from src.features.windows import add_rolling_aggregates
 from src.labels.splits import feature_stats_cutoff as _feature_stats_cutoff
-from src.models.features import select_feature_columns
 from src.logging_config import configure_logging, get_logger
+from src.models.features import select_feature_columns
 from src.resource_limits import apply_memory_limit_from_config
 
 DATA_CONFIG_PATH = Path("configs/data.yaml")
@@ -504,7 +505,9 @@ def _stage_finalize(tmp_dir: Path, gold_batch_paths: list[Path], out_path: Path)
         zscore_source = zscore_source.filter(pl.col("date") < cutoff)
     zscore_stats = model_family_zscore_stats(zscore_source, zscore_plan) if zscore_plan else None
     if zscore_stats is not None:
-        zscore_stats.write_parquet(tmp_dir / "model_family_zscore_stats.parquet", compression="zstd")
+        zscore_stats.write_parquet(
+            tmp_dir / "model_family_zscore_stats.parquet", compression="zstd"
+        )
     _log_stage(
         "model_family_zscore_stats_computed",
         t0,
