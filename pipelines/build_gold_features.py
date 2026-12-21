@@ -690,6 +690,13 @@ def main() -> None:
         )
         reference_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(expected_path, reference_dir / "expected_by_model.parquet")
+        drive_metadata_path = (
+            Path(data_config["silver_dir"]) / "drive_metadata" / "part.parquet"
+        )
+        if drive_metadata_path.is_file():
+            shutil.copy2(drive_metadata_path, reference_dir / "drive_metadata.parquet")
+        elif (reference_dir / "drive_metadata.parquet").exists():
+            (reference_dir / "drive_metadata.parquet").unlink()
         zscore_path = tmp_dir / "model_family_zscore_stats.parquet"
         if zscore_path.exists():
             shutil.copy2(zscore_path, reference_dir / "model_family_zscore_stats.parquet")
@@ -707,6 +714,7 @@ def main() -> None:
             "gold_columns": schema.names(),
             "reference_files": [
                 "expected_by_model.parquet",
+                *(["drive_metadata.parquet"] if drive_metadata_path.is_file() else []),
                 *(
                     ["model_family_zscore_stats.parquet"]
                     if zscore_path.exists()
