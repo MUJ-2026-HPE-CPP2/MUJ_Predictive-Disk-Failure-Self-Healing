@@ -67,3 +67,38 @@ def test_pod_simulation_state_transitions() -> None:
     assert sim_done["state"] == "prevented"
     assert sim_done["progress"] == 1.0
     assert sim_done["flow_active"] is False
+
+
+def test_drive_story_theme_toggle_dark_and_light() -> None:
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    app_path = Path(__file__).resolve().parents[2] / "src" / "dashboards" / "drive_story" / "app.py"
+    at = AppTest.from_file(str(app_path), default_timeout=60).run()
+    assert not at.exception, [e.message for e in at.exception]
+    assert at.session_state.drive_story_theme == "dark"
+    assert any("color-scheme: dark" in m.value for m in at.markdown)
+
+    at.session_state.day_idx = 10
+    at.run()
+    assert not at.exception, [e.message for e in at.exception]
+
+    toggle = next(b for b in at.button if b.label == "Light mode")
+    toggle.click().run()
+    assert not at.exception, [e.message for e in at.exception]
+    assert at.session_state.drive_story_theme == "light"
+    assert at.session_state.day_idx == 10
+    assert any("color-scheme: light" in m.value for m in at.markdown)
+    html_all = "\n".join(m.value for m in at.markdown)
+    assert "data-baseweb" not in html_all
+    assert "stSelectboxVirtualDropdown" in html_all
+    assert "#f6f8fa" in html_all
+    assert "#ffffff" in html_all
+
+    toggle_back = next(b for b in at.button if b.label == "Dark mode")
+    toggle_back.click().run()
+    assert not at.exception, [e.message for e in at.exception]
+    assert at.session_state.drive_story_theme == "dark"
+    assert at.session_state.day_idx == 10
+    assert any("color-scheme: dark" in m.value for m in at.markdown)
