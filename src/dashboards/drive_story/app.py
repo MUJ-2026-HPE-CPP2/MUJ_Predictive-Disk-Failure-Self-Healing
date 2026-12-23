@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import html
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import altair as alt
@@ -29,126 +30,530 @@ st.set_page_config(
 )
 
 SPEEDS = {"1×": 1.0, "2×": 0.5, "4×": 0.25}
+THEME_KEY = "drive_story_theme"
 
-CSS = """
+
+@dataclass(frozen=True)
+class Palette:
+    """Colour tokens for the drive story dashboard (dark and light themes)."""
+
+    name: str
+    surface: str
+    panel: str
+    panel_alt: str
+    panel_hover: str
+    border: str
+    border_soft: str
+    track: str
+    track_border: str
+    text: str
+    text_2: str
+    text_muted: str
+    text_soft: str
+    shadow: str
+    protected: str
+    good: str
+    warn: str
+    review: str
+    serious: str
+    critical: str
+    nominal: str
+    idle: str
+    muted: str
+    hdd_left: str
+    hdd_left_stroke: str
+    hdd_top: str
+    hdd_top_stroke: str
+    hdd_front: str
+    hdd_front_stroke: str
+    hdd_platter: str
+    hdd_platter_stroke: str
+    hdd_spindle: str
+    hdd_arm: str
+    progress_gradient: str
+    area_stop_0: str
+    chart_bg: str
+    axis_grid: str
+    cursor: str
+
+
+DARK = Palette(
+    name="dark",
+    surface="#111418",
+    panel="#181c22",
+    panel_alt="#13171d",
+    panel_hover="#21262d",
+    border="#2d333b",
+    border_soft="#262c34",
+    track="#21262d",
+    track_border="#30363d",
+    text="#e6edf3",
+    text_2="#9aa4af",
+    text_muted="#8b949e",
+    text_soft="#c9d1d9",
+    shadow="rgba(0,0,0,0.45)",
+    protected="#338ced",
+    good="#0aac23",
+    warn="#d29922",
+    review="#9887ef",
+    serious="#f18a59",
+    critical="#dc3c3d",
+    nominal="#2ea043",
+    idle="#30363d",
+    muted="#5b6573",
+    hdd_left="#1b222c",
+    hdd_left_stroke="#2d3643",
+    hdd_top="#2b3544",
+    hdd_top_stroke="#374354",
+    hdd_front="#202834",
+    hdd_front_stroke="#334155",
+    hdd_platter="#2b3647",
+    hdd_platter_stroke="#3c4a60",
+    hdd_spindle="#181f29",
+    hdd_arm="#94a3b8",
+    progress_gradient="linear-gradient(90deg, #2ea043, #338ced)",
+    area_stop_0="#111418",
+    chart_bg="#181c22",
+    axis_grid="#262c34",
+    cursor="#e6edf3",
+)
+
+LIGHT = Palette(
+    name="light",
+    surface="#f6f8fa",
+    panel="#ffffff",
+    panel_alt="#f0f3f6",
+    panel_hover="#e6ebf1",
+    border="#d0d7de",
+    border_soft="#dce2e8",
+    track="#e2e8f0",
+    track_border="#cbd5e1",
+    text="#1f2328",
+    text_2="#59636e",
+    text_muted="#656d76",
+    text_soft="#24292f",
+    shadow="rgba(31,35,40,0.12)",
+    protected="#0969da",
+    good="#1a7f37",
+    warn="#b77900",
+    review="#6f42c1",
+    serious="#d96b27",
+    critical="#cf222e",
+    nominal="#1a7f37",
+    idle="#afb8c1",
+    muted="#6e7781",
+    hdd_left="#cbd5e1",
+    hdd_left_stroke="#94a3b8",
+    hdd_top="#f1f5f9",
+    hdd_top_stroke="#cbd5e1",
+    hdd_front="#e2e8f0",
+    hdd_front_stroke="#94a3b8",
+    hdd_platter="#cbd5e1",
+    hdd_platter_stroke="#94a3b8",
+    hdd_spindle="#475569",
+    hdd_arm="#475569",
+    progress_gradient="linear-gradient(90deg, #1a7f37, #0969da)",
+    area_stop_0="#ffffff",
+    chart_bg="#ffffff",
+    axis_grid="#d8dee4",
+    cursor="#1f2328",
+)
+
+THEMES: dict[str, Palette] = {"dark": DARK, "light": LIGHT}
+
+_LIGHT_ACCENT_MAP: dict[str, str] = {
+    DARK.protected: LIGHT.protected,
+    DARK.good: LIGHT.good,
+    DARK.warn: LIGHT.warn,
+    DARK.review: LIGHT.review,
+    DARK.serious: LIGHT.serious,
+    DARK.critical: LIGHT.critical,
+    DARK.nominal: LIGHT.nominal,
+    DARK.text_muted: LIGHT.text_muted,
+    DARK.muted: LIGHT.muted,
+    DARK.idle: LIGHT.idle,
+}
+
+
+def get_palette(theme: str | Palette | None = None) -> Palette:
+    if isinstance(theme, Palette):
+        return theme
+    return THEMES.get(theme or "dark", DARK)
+
+
+def _accent(color: str, theme: str | Palette = "dark") -> str:
+    """Remap `story_data` dark accent hexes to light-mode equivalents when needed."""
+    p = get_palette(theme)
+    if p.name == "light":
+        return _LIGHT_ACCENT_MAP.get(color.lower(), color)
+    return color
+
+
+def status_colors(theme: str | Palette = "dark") -> dict[str, str]:
+    p = get_palette(theme)
+    return {
+        "idle": p.idle,
+        "active": p.protected,
+        "warn": p.warn,
+        "blocked": p.review,
+        "protected": p.protected,
+        "prevented": p.good,
+        "warned_failure": p.serious,
+    }
+
+
+STATUS_COLORS = status_colors(DARK)
+
+
+def current_theme() -> str:
+    """The active UI theme ('dark' or 'light'), kept in session state."""
+    value = st.session_state.setdefault(THEME_KEY, "dark")
+    return "light" if value == "light" else "dark"
+
+
+def toggle_theme() -> None:
+    st.session_state[THEME_KEY] = "light" if current_theme() == "dark" else "dark"
+
+
+def theme_toggle(slot: Any = None, *, width: str = "content") -> None:
+    """A button that switches the drive story app between dark and light modes."""
+    target = st if slot is None else slot
+    is_dark = current_theme() == "dark"
+    target.button(
+        "Light mode" if is_dark else "Dark mode",
+        icon=":material/light_mode:" if is_dark else ":material/dark_mode:",
+        on_click=toggle_theme,
+        key="drive_theme_toggle",
+        help="Switch to light mode" if is_dark else "Switch to dark mode",
+        width=width,
+    )
+
+
+def css_for(theme: str | Palette = "dark") -> str:
+    p = get_palette(theme)
+    is_light = p.name == "light"
+    color_scheme = "light" if is_light else "dark"
+
+    # Light mode needs explicit overrides for Streamlit's React/Emotion widgets because
+    # `.streamlit/config.toml` sets `base = "dark"` by default.
+    # Selectors match Streamlit 1.64+ (React Aria / Floating UI).
+    sec_btn = (
+        '[data-testid="stButton"] button'
+        ':not([data-testid="stBaseButton-primary"])'
+        ':not([data-testid="stBaseButton-tertiary"])'
+    )
+    streamlit_overrides = ""
+    if is_light:
+        streamlit_overrides = f"""
+:root, html, body, .stApp, [data-testid="stApp"] {{
+  color-scheme: light !important;
+  background-color: {p.surface} !important;
+  color: {p.text} !important;
+  --background-color: {p.surface};
+  --secondary-background-color: {p.panel_alt};
+  --text-color: {p.text};
+  --primary-color: {p.protected};
+}}
+[data-testid="stAppViewContainer"],
+[data-testid="stAppViewContainer"] > .main,
+[data-testid="stMain"],
+[data-testid="stMainBlockContainer"] {{
+  background-color: {p.surface} !important;
+  color: {p.text} !important;
+}}
+header[data-testid="stHeader"] {{
+  background: transparent !important;
+}}
+[data-testid="stHeader"] a,
+[data-testid="stHeader"] button,
+[data-testid="stHeader"] svg,
+[data-testid="stExpandSidebarButton"] svg,
+[data-testid="stSidebarCollapseButton"] svg {{
+  color: {p.text} !important;
+  fill: {p.text} !important;
+}}
+[data-testid="stSidebar"],
+[data-testid="stSidebarContent"],
+[data-testid="stSidebarUserContent"],
+[data-testid="stSidebarHeader"] {{
+  background-color: {p.panel_alt} !important;
+  color: {p.text} !important;
+}}
+[data-testid="stSidebar"] {{
+  border-right: 1px solid {p.border} !important;
+}}
+[data-testid="stWidgetLabel"],
+[data-testid="stWidgetLabel"] p,
+[data-testid="stWidgetLabel"] span,
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] strong {{
+  color: {p.text};
+}}
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] * {{
+  color: {p.text_2} !important;
+}}
+/* buttons */
+[data-testid="stBaseButton-secondary"],
+{sec_btn} {{
+  background-color: {p.panel} !important;
+  color: {p.text} !important;
+  border: 1px solid {p.border} !important;
+  box-shadow: 0 1px 2px rgba(31, 35, 40, 0.05);
+}}
+[data-testid="stBaseButton-secondary"]:hover:not(:disabled),
+{sec_btn}:hover:not(:disabled) {{
+  background-color: {p.panel_hover} !important;
+  border-color: #afb8c1 !important;
+  color: {p.text} !important;
+}}
+[data-testid="stBaseButton-secondary"]:disabled,
+[data-testid="stButton"] button:disabled {{
+  background-color: {p.panel_alt} !important;
+  color: #8c959f !important;
+  border-color: {p.border} !important;
+  opacity: 0.75 !important;
+}}
+[data-testid="stBaseButton-secondary"] *,
+[data-testid="stBaseButton-tertiary"] * {{
+  color: inherit !important;
+  fill: currentColor !important;
+}}
+[data-testid="stBaseButton-primary"] {{
+  background-color: {p.protected} !important;
+  color: #ffffff !important;
+  border: 1px solid {p.protected} !important;
+}}
+[data-testid="stBaseButton-primary"]:hover:not(:disabled) {{
+  background-color: #0550ae !important;
+  border-color: #0550ae !important;
+  color: #ffffff !important;
+}}
+[data-testid="stBaseButton-primary"] * {{
+  color: #ffffff !important;
+  fill: #ffffff !important;
+}}
+/* selectbox & dropdown (React Aria + Floating UI) */
+[data-testid="stSelectbox"] [data-focus-within],
+[data-testid="stSelectbox"] [role="group"],
+[data-testid="stSelectbox"] > div > div {{
+  background-color: {p.panel} !important;
+  color: {p.text} !important;
+  border-color: {p.border} !important;
+}}
+[data-testid="stSelectbox"] input {{
+  background-color: transparent !important;
+  color: {p.text} !important;
+}}
+[data-testid="stSelectbox"] button,
+[data-testid="stSelectbox"] svg {{
+  color: {p.text_2} !important;
+  fill: {p.text_2} !important;
+  background-color: transparent !important;
+}}
+[data-testid="stSelectboxVirtualDropdown"],
+[data-testid="stSelectboxVirtualDropdown"] [role="listbox"] {{
+  background-color: {p.panel} !important;
+  color: {p.text} !important;
+  border: 1px solid {p.border} !important;
+  box-shadow: 0 8px 24px {p.shadow} !important;
+}}
+[data-testid="stSelectboxVirtualDropdown"] [role="option"] {{
+  background-color: transparent !important;
+  color: {p.text} !important;
+}}
+[data-testid="stSelectboxVirtualDropdown"] [role="option"][data-focused="true"],
+[data-testid="stSelectboxVirtualDropdown"] [role="option"][data-hovered="true"],
+[data-testid="stSelectboxVirtualDropdown"] [role="option"][aria-selected="true"],
+[data-testid="stSelectboxVirtualDropdown"] [role="option"]:hover {{
+  background-color: {p.panel_hover} !important;
+  color: {p.text} !important;
+}}
+/* slider */
+[data-testid="stSlider"] [data-testid="stSliderThumbValue"],
+[data-testid="stSlider"] [data-testid="stSliderThumbValue"] * {{
+  color: {p.protected} !important;
+}}
+[data-testid="stSlider"] [data-testid="stSliderTickBar"],
+[data-testid="stSlider"] [data-testid="stSliderTickBar"] * {{
+  color: {p.text_2} !important;
+}}
+[data-testid="stSlider"] [role="slider"] {{
+  background-color: {p.protected} !important;
+  border: 2px solid {p.panel} !important;
+  box-shadow: 0 1px 4px {p.shadow} !important;
+}}
+/* tooltips, chart toolbars & Vega actions */
+[data-testid="stTooltipContent"],
+[data-testid="stTooltipErrorContent"],
+#vg-tooltip-element,
+#vg-tooltip-element.vg-tooltip {{
+  background-color: {p.panel} !important;
+  color: {p.text} !important;
+  border: 1px solid {p.border} !important;
+  box-shadow: 0 6px 20px {p.shadow} !important;
+}}
+[data-testid="stTooltipContent"] *,
+[data-testid="stTooltipErrorContent"] *,
+#vg-tooltip-element table td,
+#vg-tooltip-element table td.key,
+#vg-tooltip-element table td.value {{
+  color: {p.text} !important;
+}}
+#vg-tooltip-element table td.key {{
+  color: {p.text_2} !important;
+}}
+[data-testid="stElementToolbar"],
+[data-testid="stElementToolbar"] > div {{
+  background-color: {p.panel} !important;
+  border: 1px solid {p.border} !important;
+  box-shadow: 0 2px 8px {p.shadow} !important;
+}}
+[data-testid="stElementToolbarButton"],
+[data-testid="stElementToolbar"] button,
+[data-testid="stElementToolbar"] svg {{
+  color: {p.text_2} !important;
+  fill: {p.text_2} !important;
+}}
+.vega-embed summary {{
+  color: {p.text_2} !important;
+}}
+.vega-embed .vega-actions {{
+  background-color: {p.panel} !important;
+  border: 1px solid {p.border} !important;
+  box-shadow: 0 4px 14px {p.shadow} !important;
+}}
+.vega-embed .vega-actions a {{
+  color: {p.text} !important;
+}}
+.vega-embed .vega-actions a:hover {{
+  background-color: {p.panel_hover} !important;
+}}
+/* scrollbars */
+::-webkit-scrollbar {{ width: 8px; height: 8px; }}
+::-webkit-scrollbar-track {{ background: {p.surface}; }}
+::-webkit-scrollbar-thumb {{ background: #c1c8d0; border-radius: 4px; }}
+::-webkit-scrollbar-thumb:hover {{ background: #9aa4af; }}
+"""
+
+    return f"""
 <style>
-.stApp { background-color: #111418; color: #e6edf3; }
-header[data-testid="stHeader"] { background: transparent; height: 2.2rem; }
-.block-container {
+:root {{ color-scheme: {color_scheme}; }}
+.stApp {{ background-color: {p.surface}; color: {p.text}; }}
+header[data-testid="stHeader"] {{ background: transparent; height: 2.2rem; }}
+.block-container {{
   padding-top: 2.35rem; padding-bottom: 0.6rem; padding-left: 1.5rem; padding-right: 1.5rem;
   max-width: 2440px;
-}
-div[data-testid="stVerticalBlock"] { gap: 0.55rem; }
-.topbar {
+}}
+div[data-testid="stVerticalBlock"] {{ gap: 0.55rem; }}
+.topbar {{
   display: flex; align-items: center; justify-content: space-between;
   padding: 0.45rem 0.9rem;
-  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
-}
-.brand { font-size: 1.12rem; font-weight: 700; color: #e6edf3; }
-.brand span { color: #338ced; font-weight: 600; }
-.range-pill {
+  background: {p.panel}; border: 1px solid {p.border}; border-radius: 8px;
+}}
+.brand {{ font-size: 1.12rem; font-weight: 700; color: {p.text}; }}
+.brand span {{ color: {p.protected}; font-weight: 600; }}
+.range-pill {{
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.82rem; color: #9aa4af; background: #111418;
-  border: 1px solid #2d333b; border-radius: 6px; padding: 0.18rem 0.6rem;
-}
-.panel {
-  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
+  font-size: 0.82rem; color: {p.text_2}; background: {p.surface};
+  border: 1px solid {p.border}; border-radius: 6px; padding: 0.18rem 0.6rem;
+}}
+.panel {{
+  background: {p.panel}; border: 1px solid {p.border}; border-radius: 8px;
   padding: 0.65rem 0.85rem; height: 100%;
-}
-.panel-title {
+}}
+.panel-title {{
   font-size: 0.74rem; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.06em; color: #8b949e; margin-bottom: 0.45rem;
-}
-.info-grid {
+  letter-spacing: 0.06em; color: {p.text_muted}; margin-bottom: 0.45rem;
+}}
+.info-grid {{
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.4rem 0.9rem;
-}
-.kv-label { font-size: 0.7rem; color: #8b949e; line-height: 1.15; }
-.kv-val {
-  font-size: 0.86rem; font-weight: 600; color: #e6edf3; line-height: 1.25;
+}}
+.kv-label {{ font-size: 0.7rem; color: {p.text_muted}; line-height: 1.15; }}
+.kv-val {{
+  font-size: 0.86rem; font-weight: 600; color: {p.text}; line-height: 1.25;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.state-pill {
+}}
+.state-pill {{
   display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px;
   font-size: 0.76rem; font-weight: 600; border: 1px solid currentColor;
-}
-.gauges-row {
+}}
+.gauges-row {{
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.55rem; align-items: center; text-align: center;
-}
-.gauge-card {
-  background: #13171d; border: 1px solid #262c34; border-radius: 7px;
+}}
+.gauge-card {{
+  background: {p.panel_alt}; border: 1px solid {p.border_soft}; border-radius: 7px;
   padding: 0.45rem 0.3rem;
-}
-.gauge-title { font-size: 0.74rem; font-weight: 600; color: #c9d1d9; margin-bottom: 0.15rem; }
-.gauge-sub { font-size: 0.69rem; color: #8b949e; margin-top: 0.1rem; line-height: 1.2; }
-.sim-wrap {
-  background: #13171d; border: 1px solid #262c34; border-radius: 7px;
+}}
+.gauge-title {{
+  font-size: 0.74rem; font-weight: 600; color: {p.text_soft}; margin-bottom: 0.15rem;
+}}
+.gauge-sub {{ font-size: 0.69rem; color: {p.text_muted}; margin-top: 0.1rem; line-height: 1.2; }}
+.sim-wrap {{
+  background: {p.panel_alt}; border: 1px solid {p.border_soft}; border-radius: 7px;
   padding: 0.45rem 0.6rem; text-align: center;
-}
-.sim-bar-track {
-  height: 9px; background: #21262d; border-radius: 999px; overflow: hidden;
-  border: 1px solid #30363d; margin: 0.25rem 0 0.2rem;
-}
-.sim-bar-fill {
+}}
+.sim-bar-track {{
+  height: 9px; background: {p.track}; border-radius: 999px; overflow: hidden;
+  border: 1px solid {p.track_border}; margin: 0.25rem 0 0.2rem;
+}}
+.sim-bar-fill {{
   height: 100%; border-radius: 999px; transition: width 0.25s ease;
-}
-.sim-caption { font-size: 0.73rem; color: #9aa4af; }
-.decision-box {
-  background: #13171d; border: 1px solid #262c34; border-left-width: 3px;
+}}
+.sim-caption {{ font-size: 0.73rem; color: {p.text_2}; }}
+.decision-box {{
+  background: {p.panel_alt}; border: 1px solid {p.border_soft}; border-left-width: 3px;
   border-radius: 6px; padding: 0.45rem 0.6rem; margin-bottom: 0.4rem;
-}
-.decision-head { font-size: 0.86rem; font-weight: 700; color: #e6edf3; }
-.decision-sub { font-size: 0.75rem; color: #9aa4af; margin-top: 0.12rem; line-height: 1.25; }
-.event-row {
-  display: flex; gap: 0.5rem; align-items: baseline;
-  padding: 0.22rem 0; border-bottom: 1px solid #21262d; font-size: 0.76rem;
-}
-.event-date {
+}}
+.decision-head {{ font-size: 0.86rem; font-weight: 700; color: {p.text}; }}
+.decision-sub {{ font-size: 0.75rem; color: {p.text_2}; margin-top: 0.12rem; line-height: 1.25; }}
+.event-row {{
+  display: flex; gap: 0.5rem; align-items: baseline; color: {p.text};
+  padding: 0.22rem 0; border-bottom: 1px solid {p.panel_hover}; font-size: 0.76rem;
+}}
+.event-date {{
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #8b949e; min-width: 50px; font-size: 0.72rem;
-}
-.mapek-grid {
+  color: {p.text_muted}; min-width: 50px; font-size: 0.72rem;
+}}
+.mapek-grid {{
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.55rem;
-}
-.mapek-card {
-  background: #13171d; border: 1px solid #2d333b; border-top-width: 3px;
+}}
+.mapek-card {{
+  background: {p.panel_alt}; border: 1px solid {p.border}; border-top-width: 3px;
   border-radius: 7px; padding: 0.48rem 0.65rem;
-}
-.mapek-stage { font-size: 0.7rem; font-weight: 700; color: #8b949e; text-transform: uppercase; }
-.mapek-head { font-size: 0.84rem; font-weight: 700; color: #e6edf3; margin: 0.14rem 0 0.08rem; }
-.mapek-detail { font-size: 0.72rem; color: #9aa4af; line-height: 1.25; }
-.progress-wrap {
-  background: #181c22; border: 1px solid #2d333b; border-radius: 8px;
+}}
+.mapek-stage {{
+  font-size: 0.7rem; font-weight: 700; color: {p.text_muted}; text-transform: uppercase;
+}}
+.mapek-head {{ font-size: 0.84rem; font-weight: 700; color: {p.text}; margin: 0.14rem 0 0.08rem; }}
+.mapek-detail {{ font-size: 0.72rem; color: {p.text_2}; line-height: 1.25; }}
+.progress-wrap {{
+  background: {p.panel}; border: 1px solid {p.border}; border-radius: 8px;
   padding: 0.42rem 0.9rem;
-}
-.progress-head {
+}}
+.progress-head {{
   display: flex; justify-content: space-between; align-items: center;
-  font-size: 0.82rem; margin-bottom: 0.28rem;
-}
-.progress-track {
-  position: relative; height: 7px; background: #262c34; border-radius: 999px;
-}
-.progress-fill {
+  font-size: 0.82rem; color: {p.text}; margin-bottom: 0.28rem;
+}}
+.progress-track {{
+  position: relative; height: 7px; background: {p.border_soft}; border-radius: 999px;
+}}
+.progress-fill {{
   height: 100%; border-radius: 999px;
-  background: linear-gradient(90deg, #2ea043, #338ced);
-}
-.milestone-dot {
+  background: {p.progress_gradient};
+}}
+.milestone-dot {{
   position: absolute; top: -3px; width: 13px; height: 13px; margin-left: -6.5px;
-  border-radius: 50%; border: 2px solid #181c22;
-}
+  border-radius: 50%; border: 2px solid {p.panel};
+}}
+{streamlit_overrides}
 </style>
 """
 
-STATUS_COLORS = {
-    "idle": "#30363d",
-    "active": "#338ced",
-    "warn": "#d29922",
-    "blocked": "#9887ef",
-    "protected": "#338ced",
-    "prevented": "#0aac23",
-    "warned_failure": "#f18a59",
-}
+
+CSS = css_for(DARK)
 
 
 @st.cache_resource(show_spinner="Loading drive story bundle…")
@@ -156,7 +561,9 @@ def get_bundle() -> sd.StoryBundle:
     return sd.load_story_bundle()
 
 
-def _donut_svg(ratio: float, display: str, color: str) -> str:
+def _donut_svg(ratio: float, display: str, color: str, theme: str | Palette = "dark") -> str:
+    p = get_palette(theme)
+    c_val = _accent(color, p)
     r = 34
     c = 2 * math.pi * r
     clamped = max(0.0, min(1.0, ratio))
@@ -164,70 +571,80 @@ def _donut_svg(ratio: float, display: str, color: str) -> str:
     gap = c - dash
     return (
         f'<svg width="88" height="88" viewBox="0 0 88 88">'
-        f'<circle cx="44" cy="44" r="{r}" fill="none" stroke="#262c34" stroke-width="9"/>'
-        f'<circle cx="44" cy="44" r="{r}" fill="none" stroke="{color}" stroke-width="9" '
+        f'<circle cx="44" cy="44" r="{r}" fill="none" stroke="{p.border_soft}" stroke-width="9"/>'
+        f'<circle cx="44" cy="44" r="{r}" fill="none" stroke="{c_val}" stroke-width="9" '
         f'stroke-dasharray="{dash:.2f} {gap:.2f}" stroke-linecap="round" '
         f'transform="rotate(-90 44 44)"/>'
-        f'<text x="44" y="49" text-anchor="middle" fill="#e6edf3" '
+        f'<text x="44" y="49" text-anchor="middle" fill="{p.text}" '
         f'font-size="13.5" font-weight="700" font-family="ui-monospace, monospace">'
         f"{html.escape(display)}</text></svg>"
     )
 
 
 def _isometric_hdd_svg(
-    x: int, y: int, led_color: str, *, glow: bool = False, dim: bool = False
+    x: int,
+    y: int,
+    led_color: str,
+    *,
+    glow: bool = False,
+    dim: bool = False,
+    palette: Palette = DARK,
 ) -> str:
     """Render one isometric 3D hard disk drive at `(x, y)`."""
     opacity = "0.48" if dim else "1.0"
     filter_attr = ' filter="url(#targetGlow)"' if glow else ""
-    stroke_c = led_color if glow else "#334155"
+    stroke_c = led_color if glow else palette.hdd_front_stroke
     stroke_w = "1.8" if glow else "1.1"
     return (
         f'<g transform="translate({x},{y})" opacity="{opacity}"{filter_attr}>'
-        f'<polygon points="0,14 10,8 10,82 0,88" fill="#1b222c" stroke="#2d3643" stroke-width="1"/>'
-        f'<polygon points="0,14 48,0 58,4 10,18" fill="#2b3544" stroke="#374354" stroke-width="1"/>'
-        f'<polygon points="10,18 58,4 58,78 10,92" fill="#202834" '
+        f'<polygon points="0,14 10,8 10,82 0,88" fill="{palette.hdd_left}" '
+        f'stroke="{palette.hdd_left_stroke}" stroke-width="1"/>'
+        f'<polygon points="0,14 48,0 58,4 10,18" fill="{palette.hdd_top}" '
+        f'stroke="{palette.hdd_top_stroke}" stroke-width="1"/>'
+        f'<polygon points="10,18 58,4 58,78 10,92" fill="{palette.hdd_front}" '
         f'stroke="{stroke_c}" stroke-width="{stroke_w}"/>'
-        f'<ellipse cx="34" cy="46" rx="15" ry="19" fill="#2b3647" '
-        f'stroke="#3c4a60" stroke-width="1"/>'
-        f'<ellipse cx="34" cy="46" rx="5" ry="6.5" fill="#181f29"/>'
-        f'<line x1="22" y1="68" x2="33" y2="48" stroke="#94a3b8" '
+        f'<ellipse cx="34" cy="46" rx="15" ry="19" fill="{palette.hdd_platter}" '
+        f'stroke="{palette.hdd_platter_stroke}" stroke-width="1"/>'
+        f'<ellipse cx="34" cy="46" rx="5" ry="6.5" fill="{palette.hdd_spindle}"/>'
+        f'<line x1="22" y1="68" x2="33" y2="48" stroke="{palette.hdd_arm}" '
         f'stroke-width="2.2" stroke-linecap="round"/>'
         f'<polygon points="14,68 25,65 27,76 16,80" fill="{led_color}"/>'
         f"</g>"
     )
 
 
-def _isometric_pod_svg(sim: dict[str, Any]) -> str:
+def _isometric_pod_svg(sim: dict[str, Any], theme: str | Palette = "dark") -> str:
     """Render a 5-drive isometric pod array with the target drive in the center bay."""
+    p = get_palette(theme)
     state = sim["state"]
-    c = sim["color"]
+    c = _accent(sim["color"], p)
     dim_center = state == "prevented"
     glow_center = state != "healthy"
 
     badge_map = {
-        "warned": ("!", "#d29922"),
-        "review": ("✋", "#9887ef"),
-        "cordon": ("🔒", "#338ced"),
-        "migrate": ("⇄", "#338ced"),
-        "drain": ("⏏", "#dc3c3d"),
-        "prevented": ("✓", "#0aac23"),
-        "warned_failure": ("!", "#dc3c3d"),
+        "warned": ("!", p.warn),
+        "review": ("✋", p.review),
+        "cordon": ("🔒", p.protected),
+        "migrate": ("⇄", p.protected),
+        "drain": ("⏏", p.critical),
+        "prevented": ("✓", p.good),
+        "warned_failure": ("!", p.critical),
     }
     badge_txt, badge_bg = badge_map.get(state, ("", ""))
 
     drives_svg = [
-        _isometric_hdd_svg(12, 24, "#0aac23"),
-        _isometric_hdd_svg(82, 24, "#0aac23"),
-        _isometric_hdd_svg(152, 20, c, glow=glow_center, dim=dim_center),
-        _isometric_hdd_svg(222, 24, "#0aac23"),
-        _isometric_hdd_svg(292, 24, "#0aac23"),
+        _isometric_hdd_svg(12, 24, p.good, palette=p),
+        _isometric_hdd_svg(82, 24, p.good, palette=p),
+        _isometric_hdd_svg(152, 20, c, glow=glow_center, dim=dim_center, palette=p),
+        _isometric_hdd_svg(222, 24, p.good, palette=p),
+        _isometric_hdd_svg(292, 24, p.good, palette=p),
     ]
 
     badge_svg = ""
     if badge_txt:
         badge_svg = (
-            f'<circle cx="186" cy="14" r="11" fill="{badge_bg}" stroke="#13171d" stroke-width="2"/>'
+            f'<circle cx="186" cy="14" r="11" fill="{badge_bg}" '
+            f'stroke="{p.panel_alt}" stroke-width="2"/>'
             f'<text x="186" y="18.5" text-anchor="middle" fill="#ffffff" '
             f'font-size="12" font-weight="800">{html.escape(badge_txt)}</text>'
         )
@@ -235,18 +652,19 @@ def _isometric_pod_svg(sim: dict[str, Any]) -> str:
     flow_svg = ""
     if sim["flow_active"]:
         flow_svg = (
-            '<path d="M150,62 Q125,44 106,58" fill="none" stroke="#338ced" stroke-width="2" '
+            f'<path d="M150,62 Q125,44 106,58" fill="none" stroke="{p.protected}" stroke-width="2" '
             'stroke-dasharray="4 3"/>'
-            '<path d="M214,62 Q238,44 256,58" fill="none" stroke="#338ced" stroke-width="2" '
+            f'<path d="M214,62 Q238,44 256,58" fill="none" stroke="{p.protected}" stroke-width="2" '
             'stroke-dasharray="4 3"/>'
         )
 
+    glow_opacity = "0.55" if p.name == "light" else "0.85"
     return (
         '<svg viewBox="0 0 364 122" width="100%" style="max-height:118px;">'
         "<defs>"
         '<filter id="targetGlow" x="-30%" y="-30%" width="160%" height="160%">'
         '<feDropShadow dx="0" dy="0" stdDeviation="4.5" '
-        f'flood-color="{c}" flood-opacity="0.85"/>'
+        f'flood-color="{c}" flood-opacity="{glow_opacity}"/>'
         "</filter>"
         "</defs>"
         f"{''.join(drives_svg)}"
@@ -267,7 +685,10 @@ def _area_chart(
     y_domain: tuple[float, float] | None = None,
     thresholds: dict[str, float] | None = None,
     events: pl.DataFrame | None = None,
+    theme: str | Palette = "dark",
 ) -> alt.LayerChart:
+    p = get_palette(theme)
+    c_val = _accent(color, p)
     sliced = df.filter((pl.col("date") >= window[0]) & (pl.col("date") <= window[1]))
     if sliced.is_empty():
         sliced = df
@@ -282,25 +703,25 @@ def _area_chart(
         "date:T",
         title=None,
         scale=alt.Scale(domain=[window[0].isoformat(), window[1].isoformat()]),
-        axis=alt.Axis(format="%b %d", grid=False, labelColor="#8b949e", labelFontSize=11),
+        axis=alt.Axis(format="%b %d", grid=False, labelColor=p.text_muted, labelFontSize=11),
     )
 
     area = (
         alt.Chart(pdf)
         .mark_area(
-            line={"color": color, "width": 2.2},
+            line={"color": c_val, "width": 2.2},
             color=alt.Gradient(
                 gradient="linear",
                 stops=[
-                    alt.GradientStop(color="#111418", offset=0),
-                    alt.GradientStop(color=color, offset=1),
+                    alt.GradientStop(color=p.area_stop_0, offset=0),
+                    alt.GradientStop(color=c_val, offset=1),
                 ],
                 x1=1,
                 x2=1,
                 y1=1,
                 y2=0,
             ),
-            opacity=0.45,
+            opacity=0.35 if p.name == "light" else 0.45,
         )
         .encode(
             x=x_enc,
@@ -326,7 +747,7 @@ def _area_chart(
                     "tier:N",
                     scale=alt.Scale(
                         domain=["WARN", "CORDON", "MIGRATE", "DRAIN"],
-                        range=["#d29922", "#338ced", "#f18a59", "#dc3c3d"],
+                        range=[p.warn, p.protected, p.serious, p.critical],
                     ),
                     legend=None,
                 ),
@@ -342,14 +763,14 @@ def _area_chart(
         if not ev_pdf.empty:
             layers.append(
                 alt.Chart(ev_pdf)
-                .mark_rule(strokeDash=[2, 2], strokeWidth=1.4, color="#9887ef", opacity=0.8)
+                .mark_rule(strokeDash=[2, 2], strokeWidth=1.4, color=p.review, opacity=0.8)
                 .encode(x="date:T", tooltip=["date:T", "kind:N"])
             )
 
     cursor_df = pl.DataFrame({"date": [day]}).to_pandas()
     layers.append(
         alt.Chart(cursor_df)
-        .mark_rule(color="#e6edf3", strokeWidth=2.0, opacity=0.95)
+        .mark_rule(color=p.cursor, strokeWidth=2.0, opacity=0.95)
         .encode(x="date:T")
     )
 
@@ -357,10 +778,11 @@ def _area_chart(
         alt.layer(*layers)
         .properties(
             height=240,
-            title=alt.Title(title, color="#e6edf3", fontSize=13, anchor="start"),
+            title=alt.Title(title, color=p.text, fontSize=13, anchor="start"),
         )
-        .configure_view(strokeWidth=0, fill="#181c22")
-        .configure_axis(gridColor="#262c34", tickColor="#262c34", labelColor="#8b949e")
+        .configure(background="transparent")
+        .configure_view(strokeWidth=0, fill=p.chart_bg)
+        .configure_axis(gridColor=p.axis_grid, tickColor=p.axis_grid, labelColor=p.text_muted)
     )
 
 
@@ -379,9 +801,10 @@ def _window_for_mode(
 
 
 def _failure_decision_summary(
-    st_day: dict[str, Any], info: dict[str, Any]
+    st_day: dict[str, Any], info: dict[str, Any], theme: str | Palette = "dark"
 ) -> tuple[str, str, str]:
     """Summarize the agent's decision relative to the drive's failure."""
+    p = get_palette(theme)
     fail_date = info.get("failure_date")
     fail_str = f"{fail_date:%b %d}" if isinstance(fail_date, dt.date) else "No failure in Q3"
     state = st_day["state"]
@@ -393,46 +816,48 @@ def _failure_decision_summary(
         return (
             f"PREVENTED via {str(tier).upper()} ({lead}d early)",
             f"Acted {act_date:%b %d} before failure on {fail_str} — data moved safely.",
-            "#0aac23",
+            p.good,
         )
     if state == "warned_failure":
         return (
             "WARNED ONLY — Failed Without Escalation",
             f"Failed {fail_str}; score stayed in warn tier without cordon/migrate/drain.",
-            "#f18a59",
+            p.serious,
         )
     if state == "false_alarm":
         return (
             f"FALSE ALARM — {str(tier).upper()} on {act_date:%b %d}",
             "No failure occurred within the 30-day label horizon.",
-            "#8b949e",
+            p.text_muted,
         )
     if state == "review":
         return (
             f"GUARDRAIL STOP — {st_day['blocked_rule']}",
             f"Proposed drain paused for operator approval (failure: {fail_str}).",
-            "#9887ef",
+            p.review,
         )
     if tier in ("cordon", "migrate", "drain"):
         return (
             f"PROTECTED ({str(tier).upper()} on {act_date:%b %d})",
             f"Drive isolated ahead of expected failure ({fail_str}).",
-            "#338ced",
+            p.protected,
         )
     if state == "warned":
         return (
             "ON WATCH (WARN Tier)",
             f"Monitoring closely; dataset failure date: {fail_str}.",
-            "#d29922",
+            p.warn,
         )
     return (
         "MONITORING (Nominal)",
         f"Below warn cutoff · dataset failure date: {fail_str}.",
-        "#2ea043",
+        p.nominal,
     )
 
 
-st.markdown(CSS, unsafe_allow_html=True)
+theme_name = current_theme()
+palette = get_palette(theme_name)
+st.markdown(css_for(palette), unsafe_allow_html=True)
 bundle = get_bundle()
 dates = bundle.dates
 n_days = len(dates)
@@ -459,8 +884,8 @@ drive_options = {
     for d in bundle.curated_drives
 }
 
-c_drv, c_scale, c_spd, c_play, c_prev, c_next, c_jump, c_scrub = st.columns(
-    [2.6, 1.2, 0.65, 0.8, 0.45, 0.45, 1.05, 1.8], vertical_alignment="bottom"
+c_drv, c_scale, c_spd, c_play, c_prev, c_next, c_jump, c_scrub, c_theme = st.columns(
+    [2.4, 1.1, 0.62, 0.78, 0.42, 0.42, 0.98, 1.55, 0.95], vertical_alignment="bottom"
 )
 chosen_label = c_drv.selectbox(
     "Hard Disk",
@@ -519,6 +944,8 @@ if day_slider - 1 != ss.day_idx:
     ss.day_idx = day_slider - 1
     ss.playing = False
 
+theme_toggle(c_theme, width="stretch")
+
 
 @st.fragment(run_every=SPEEDS[ss.speed] if ss.playing else None)
 def render_stage() -> None:
@@ -528,6 +955,8 @@ def render_stage() -> None:
         else:
             ss.playing = False
 
+    active_theme = current_theme()
+    p = get_palette(active_theme)
     day = dates[ss.day_idx]
     drive_id = ss.drive_id
     info = sd.drive_info(drive_id, bundle)
@@ -544,7 +973,7 @@ def render_stage() -> None:
     pct = st_day["progress_ratio"] * 100
     dots_html = "".join(
         f'<div class="milestone-dot" title="{d.isoformat()}" '
-        f'style="left:{((dates.index(d) + 1) / n_days) * 100:.2f}%;background:#9887ef;"></div>'
+        f'style="left:{((dates.index(d) + 1) / n_days) * 100:.2f}%;background:{p.review};"></div>'
         for d in decs
         if d in dates
     )
@@ -552,7 +981,7 @@ def render_stage() -> None:
         f'<div class="progress-wrap">'
         f'<div class="progress-head">'
         f'<span><strong>Day {st_day["day_number"]} of {n_days}</strong> · {day:%a %b %d, %Y}</span>'
-        f'<span style="color:#8b949e;">{pct:.0f}% of Q3 · '
+        f'<span style="color:{p.text_muted};">{pct:.0f}% of Q3 · '
         f'{len(decs)} decision milestones</span></div>'
         f'<div class="progress-track">'
         f'<div class="progress-fill" style="width:{pct:.2f}%;"></div>{dots_html}</div></div>',
@@ -572,6 +1001,7 @@ def render_stage() -> None:
     )
     badge_esc = html.escape(curated_meta.get("tier_badge", ""))
     model_esc = html.escape(str(info.get("drive_model", "—")))
+    state_color = _accent(st_day["state_color"], p)
     with col_info:
         st.markdown(
             f'<div class="panel">'
@@ -586,7 +1016,7 @@ def render_stage() -> None:
             f'<div><div class="kv-label">Capacity · Age</div>'
             f'<div class="kv-val">{cap_txt} · {poh_txt}</div></div>'
             f'<div><div class="kv-label">State</div><div class="kv-val">'
-            f'<span class="state-pill" style="color:{st_day["state_color"]};">'
+            f'<span class="state-pill" style="color:{state_color};">'
             f'{html.escape(st_day["state_label"])}</span></div></div>'
             f'<div><div class="kv-label">Lead Time</div>'
             f'<div class="kv-val">{st_day["lead_days"] or "—"} d</div></div>'
@@ -598,7 +1028,7 @@ def render_stage() -> None:
         g_cards = []
         for key in ("risk", "guardrails", "trust"):
             g = gauges[key]
-            svg = _donut_svg(g["ratio"], g["display"], g["color"])
+            svg = _donut_svg(g["ratio"], g["display"], g["color"], theme=p)
             g_cards.append(
                 f'<div class="gauge-card">'
                 f'<div class="gauge-title">{html.escape(g["title"])}</div>'
@@ -613,7 +1043,8 @@ def render_stage() -> None:
         )
 
     with col_sim:
-        pod_svg = _isometric_pod_svg(sim)
+        pod_svg = _isometric_pod_svg(sim, theme=p)
+        sim_color = _accent(sim["color"], p)
         bar_pct = sim["progress"] * 100
         st.markdown(
             f'<div class="panel">'
@@ -621,17 +1052,20 @@ def render_stage() -> None:
             f'<div class="sim-wrap">{pod_svg}'
             f'<div class="sim-bar-track">'
             f'<div class="sim-bar-fill" '
-            f'style="width:{bar_pct:.0f}%;background:{sim["color"]};"></div>'
+            f'style="width:{bar_pct:.0f}%;background:{sim_color};"></div>'
             f"</div>"
             f'<div class="sim-caption">{html.escape(sim["label"])}</div>'
             f'</div></div>',
             unsafe_allow_html=True,
         )
 
-    dec_head, dec_sub, dec_color = _failure_decision_summary(st_day, info)
+    dec_head, dec_sub, dec_color = _failure_decision_summary(st_day, info, theme=p)
     ev_upto = st_day["events_upto"]
     if ev_upto.is_empty():
-        ev_html = '<div style="color:#8b949e;font-size:0.75rem;">No actions triggered yet.</div>'
+        ev_html = (
+            f'<div style="color:{p.text_muted};font-size:0.75rem;">'
+            "No actions triggered yet.</div>"
+        )
     else:
         ev_html = "".join(
             f'<div class="event-row">'
@@ -652,9 +1086,10 @@ def render_stage() -> None:
         )
 
     # Row 2: MAPE-K 6-Stage Pipeline Stepper
+    sc_map = status_colors(p)
     cards_html = []
     for step in trace:
-        border_c = STATUS_COLORS.get(step["status"], "#30363d")
+        border_c = sc_map.get(step["status"], p.idle)
         cards_html.append(
             f'<div class="mapek-card" style="border-top-color:{border_c};">'
             f'<div class="mapek-stage">{html.escape(step["stage"])}</div>'
@@ -676,12 +1111,13 @@ def render_stage() -> None:
                 series,
                 "p_fail",
                 "Failure Risk (p_fail) vs. Tiers",
-                "#338ced",
+                p.protected,
                 day,
                 window,
                 y_domain=(0.0, 1.0),
                 thresholds=bundle.thresholds,
                 events=events,
+                theme=p,
             ),
             width="stretch",
         )
@@ -692,10 +1128,11 @@ def render_stage() -> None:
                     series,
                     "reallocated_sector_count",
                     "Reallocated Sectors (SMART 5)",
-                    "#0aac23",
+                    p.good,
                     day,
                     window,
                     events=events,
+                    theme=p,
                 ),
                 width="stretch",
             )
@@ -712,10 +1149,11 @@ def render_stage() -> None:
                     series,
                     third_col,
                     sd.SMART_LABELS.get(third_col, third_col),
-                    "#d29922" if third_col == "current_pending_sector_count" else "#9887ef",
+                    p.warn if third_col == "current_pending_sector_count" else p.review,
                     day,
                     window,
                     events=events,
+                    theme=p,
                 ),
                 width="stretch",
             )

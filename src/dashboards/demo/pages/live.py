@@ -94,19 +94,21 @@ if not view.SCORES_DIR.exists():
 
 engine: ReplayEngine | None = ss.get("engine")
 if engine is None:
-    st.markdown(
+    h_left, h_right = st.columns([8.5, 1.5], vertical_alignment="center")
+    h_left.markdown(
         '<div class="hero-title">Live agent</div><div class="hero-sub">Run the self-healing '
         "agent yourself, one day at a time. You are the operator: when a guardrail stops "
         "an action, you approve or decline it.</div>",
         unsafe_allow_html=True,
     )
+    view.theme_toggle(h_right, width="stretch")
     st.button("▶ Start a live run", type="primary", on_click=_start)
     view.footer()
     st.stop()
 
 dates = engine.dates
 day_no = len(engine.history)
-c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.0, 5], vertical_alignment="center")
+c1, c2, c3, c4, c5 = st.columns([1.2, 1.2, 1.0, 3.8, 1.2], vertical_alignment="center")
 c1.button(
     "▶ Run next day",
     type="primary",
@@ -117,6 +119,7 @@ c1.button(
 )
 c2.button("⏩ Run 7 days", on_click=_step, args=(7,), disabled=engine.done, width="stretch")
 c3.button("⟲ New run", on_click=_start, width="stretch")
+view.theme_toggle(c5, width="stretch")
 
 if not engine.history:
     view.header(
