@@ -237,6 +237,11 @@ def css_for(theme: str | Palette = "dark") -> str:
     # Light mode needs explicit overrides for Streamlit's React/Emotion widgets because
     # `.streamlit/config.toml` sets `base = "dark"` by default.
     # Selectors match Streamlit 1.64+ (React Aria / Floating UI).
+    sec_btn = (
+        '[data-testid="stButton"] button'
+        ':not([data-testid="stBaseButton-primary"])'
+        ':not([data-testid="stBaseButton-tertiary"])'
+    )
     streamlit_overrides = ""
     if is_light:
         streamlit_overrides = f"""
@@ -290,14 +295,14 @@ header[data-testid="stHeader"] {{
 }}
 /* buttons */
 [data-testid="stBaseButton-secondary"],
-[data-testid="stButton"] button:not([data-testid="stBaseButton-primary"]):not([data-testid="stBaseButton-tertiary"]) {{
+{sec_btn} {{
   background-color: {p.panel} !important;
   color: {p.text} !important;
   border: 1px solid {p.border} !important;
   box-shadow: 0 1px 2px rgba(31, 35, 40, 0.05);
 }}
 [data-testid="stBaseButton-secondary"]:hover:not(:disabled),
-[data-testid="stButton"] button:not([data-testid="stBaseButton-primary"]):not([data-testid="stBaseButton-tertiary"]):hover:not(:disabled) {{
+{sec_btn}:hover:not(:disabled) {{
   background-color: {p.panel_hover} !important;
   border-color: #afb8c1 !important;
   color: {p.text} !important;
@@ -482,7 +487,9 @@ div[data-testid="stVerticalBlock"] {{ gap: 0.55rem; }}
   background: {p.panel_alt}; border: 1px solid {p.border_soft}; border-radius: 7px;
   padding: 0.45rem 0.3rem;
 }}
-.gauge-title {{ font-size: 0.74rem; font-weight: 600; color: {p.text_soft}; margin-bottom: 0.15rem; }}
+.gauge-title {{
+  font-size: 0.74rem; font-weight: 600; color: {p.text_soft}; margin-bottom: 0.15rem;
+}}
 .gauge-sub {{ font-size: 0.69rem; color: {p.text_muted}; margin-top: 0.1rem; line-height: 1.2; }}
 .sim-wrap {{
   background: {p.panel_alt}; border: 1px solid {p.border_soft}; border-radius: 7px;
@@ -517,7 +524,9 @@ div[data-testid="stVerticalBlock"] {{ gap: 0.55rem; }}
   background: {p.panel_alt}; border: 1px solid {p.border}; border-top-width: 3px;
   border-radius: 7px; padding: 0.48rem 0.65rem;
 }}
-.mapek-stage {{ font-size: 0.7rem; font-weight: 700; color: {p.text_muted}; text-transform: uppercase; }}
+.mapek-stage {{
+  font-size: 0.7rem; font-weight: 700; color: {p.text_muted}; text-transform: uppercase;
+}}
 .mapek-head {{ font-size: 0.84rem; font-weight: 700; color: {p.text}; margin: 0.14rem 0 0.08rem; }}
 .mapek-detail {{ font-size: 0.72rem; color: {p.text_2}; line-height: 1.25; }}
 .progress-wrap {{
@@ -634,7 +643,8 @@ def _isometric_pod_svg(sim: dict[str, Any], theme: str | Palette = "dark") -> st
     badge_svg = ""
     if badge_txt:
         badge_svg = (
-            f'<circle cx="186" cy="14" r="11" fill="{badge_bg}" stroke="{p.panel_alt}" stroke-width="2"/>'
+            f'<circle cx="186" cy="14" r="11" fill="{badge_bg}" '
+            f'stroke="{p.panel_alt}" stroke-width="2"/>'
             f'<text x="186" y="18.5" text-anchor="middle" fill="#ffffff" '
             f'font-size="12" font-weight="800">{html.escape(badge_txt)}</text>'
         )
@@ -1052,7 +1062,10 @@ def render_stage() -> None:
     dec_head, dec_sub, dec_color = _failure_decision_summary(st_day, info, theme=p)
     ev_upto = st_day["events_upto"]
     if ev_upto.is_empty():
-        ev_html = f'<div style="color:{p.text_muted};font-size:0.75rem;">No actions triggered yet.</div>'
+        ev_html = (
+            f'<div style="color:{p.text_muted};font-size:0.75rem;">'
+            "No actions triggered yet.</div>"
+        )
     else:
         ev_html = "".join(
             f'<div class="event-row">'

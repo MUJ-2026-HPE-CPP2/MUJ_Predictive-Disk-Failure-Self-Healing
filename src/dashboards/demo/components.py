@@ -387,7 +387,11 @@ def render_fleet(
     font = _font(40)
     small = _font(30)
     draw.text((8, 2), "DATA CENTER", fill=p.text_2, font=_font(36))
-    draw.line((8, HEADER * SCALE - 8, GUTTER * SCALE - 16, HEADER * SCALE - 8), fill=p.grid, width=2)
+    draw.line(
+        (8, HEADER * SCALE - 8, GUTTER * SCALE - 16, HEADER * SCALE - 8),
+        fill=p.grid,
+        width=2,
+    )
     starts = [label["row"] for label in layout.labels] + [layout.height]
     for k, label in enumerate(layout.labels):
         y = (label["row"] + HEADER) * SCALE
@@ -948,7 +952,10 @@ def outcomes_chart(
             ),
             color=alt.Color(
                 "outcome:N",
-                scale=alt.Scale(domain=OUTCOME_ORDER, range=[p.good, p.serious, p.late, p.critical]),
+                scale=alt.Scale(
+                    domain=OUTCOME_ORDER,
+                    range=[p.good, p.serious, p.late, p.critical],
+                ),
                 legend=alt.Legend(orient="top", title=None, labelColor=p.text) if legend else None,
             ),
             order=alt.Order("order:Q"),
@@ -1105,7 +1112,11 @@ def spotlight_chart(
         .filter(pl.col("p") >= lo)
         .to_pandas()
     )
-    rules = alt.Chart(tiers).mark_rule(strokeDash=[4, 4], color=p.text_2, opacity=0.6).encode(y="p:Q")
+    rules = (
+        alt.Chart(tiers)
+        .mark_rule(strokeDash=[4, 4], color=p.text_2, opacity=0.6)
+        .encode(y="p:Q")
+    )
     rule_text = (
         alt.Chart(tiers)
         .mark_text(align="left", dx=4, dy=-6, color=p.text_2, fontSize=11)
@@ -1150,6 +1161,11 @@ def css_for(theme: ThemeArg = "dark") -> str:
     # `.streamlit/config.toml` sets `base = "dark"` by default.
     # Selectors match Streamlit 1.64+ (React Aria / Floating UI) and keep fallback rules
     # for common structural elements.
+    sec_btn = (
+        '[data-testid="stButton"] button'
+        ':not([data-testid="stBaseButton-primary"])'
+        ':not([data-testid="stBaseButton-tertiary"])'
+    )
     streamlit_overrides = ""
     if is_light:
         streamlit_overrides = f"""
@@ -1325,14 +1341,14 @@ def css_for(theme: ThemeArg = "dark") -> str:
   }}
   /* buttons (primary, secondary, tertiary) */
   [data-testid="stBaseButton-secondary"],
-  [data-testid="stButton"] button:not([data-testid="stBaseButton-primary"]):not([data-testid="stBaseButton-tertiary"]) {{
+  {sec_btn} {{
     background-color: {p.panel} !important;
     color: {p.text} !important;
     border: 1px solid {p.grid} !important;
     box-shadow: 0 1px 2px rgba(31, 35, 40, 0.05);
   }}
   [data-testid="stBaseButton-secondary"]:hover:not(:disabled),
-  [data-testid="stButton"] button:not([data-testid="stBaseButton-primary"]):not([data-testid="stBaseButton-tertiary"]):hover:not(:disabled) {{
+  {sec_btn}:hover:not(:disabled) {{
     background-color: {p.panel_hover} !important;
     border-color: #afb8c1 !important;
     color: {p.text} !important;
