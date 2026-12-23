@@ -31,8 +31,6 @@ dependencies = [
     "shap>=0.51.0",
     "matplotlib>=3.9",
     "tqdm>=4.66",
-    "filelock>=4.0.6",
-    "psutil>=7.2.2",
 ]
 
 [project.optional-dependencies]

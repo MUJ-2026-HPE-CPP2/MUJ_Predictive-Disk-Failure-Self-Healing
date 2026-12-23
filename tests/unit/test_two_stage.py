@@ -1,4 +1,4 @@
-﻿import numpy as np
+import numpy as np
 import pytest
 
 from pipelines.experiment_model import drive_folds, two_stage_experiment
@@ -26,7 +26,7 @@ def _split(seed: int, n_drives: int, tmp_path, name: str):
     x = rng.normal(size=(n_drives * days, 4)).astype(np.float32)
     x[y == 1, 0] += 2.0
     x[y == 1, 1] += 1.0
-    path = tmp_path / f"x_{name}_{len(list(tmp_path.iterdir()))}.npy"
+    path = tmp_path / f"x_{name}.npy"
     np.save(path, x)
     return np.load(path, mmap_mode="r"), y, drives
 

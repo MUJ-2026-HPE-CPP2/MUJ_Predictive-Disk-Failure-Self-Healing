@@ -1,8 +1,34 @@
-"""Process-wide memory cap based on resident memory.
+"""Process-wide memory cap (docs/dataset_strategy.md section 5's
+RAM-conscious pipeline discipline, made an enforced hard limit rather than
+just careful code). Every pipeline/service entry point calls
+`apply_memory_limit_from_config()` once, as early as possible in `main()`:
+it reads `configs/data.yaml`'s `resource_limits.max_memory_gb` and starts a
+watchdog that kills *this process* if its **resident** memory (RSS - the
+physical RAM it actually occupies, counting what it allocated and not
+memory-mapped file pages) goes over the cap.
 
-Uses /proc/self/statm on Linux and psutil's unique set size on Windows
-when available. Memory-mapped, file-backed pages should not be counted as
-private allocations where the platform exposes that distinction.
+If a fleet larger than expected (or a bug) would blow past the configured
+cap, the process is stopped with a clear `memory_limit_exceeded` log line
+instead of the OS silently OOM-killing an unrelated process or thrashing
+the whole machine into swap.
+
+**Why resident memory, not `RLIMIT_AS`.** This used to be enforced with
+`RLIMIT_AS` (`ulimit -v`), which caps *virtual address space*. That is
+the wrong quantity for this codebase: Polars (jemalloc), numpy/glibc
+malloc (per-thread arenas), and LightGBM/OpenMP worker threads all
+reserve address space far beyond what they ever touch, and jemalloc keeps
+freed ranges mapped for reuse. On real data, pipelines aborted on
+allocations of a few hundred KB while measured peak RSS was ~6-10GB under
+a 20GB cap - the cap was tripping on reservations, not on memory use, and
+the gap grows with core count. Watching RSS measures what the cap is
+meant to protect: the machine's physical RAM.
+
+It's a polling watchdog (every `_POLL_INTERVAL_SECONDS`), so a single very
+fast allocation burst can overshoot the cap briefly before the process is
+stopped - size the cap with some headroom below physical RAM.
+
+Linux only (reads `/proc/self/statm`); elsewhere it's a no-op, logged
+once as a warning.
 """
 
 from __future__ import annotations
@@ -16,76 +42,54 @@ from collections.abc import Callable
 from src.config import load_yaml
 from src.logging_config import get_logger
 
-try:
-    import psutil
-except ImportError:
-    psutil = None
-
 logger = get_logger(__name__)
 
+#: How often the watchdog samples this process's RSS.
 _POLL_INTERVAL_SECONDS = 0.25
+
+#: Exit status when the watchdog stops a process over its cap (distinct
+#: from Python's 1 and from a signal death, so a parent/Makefile can tell).
 MEMORY_LIMIT_EXIT_CODE = 86
+
 _STATM_PATH = "/proc/self/statm"
 
 _watchdog: threading.Thread | None = None
 
 
 def current_rss_bytes() -> int | None:
-    """Return resident private/anonymous memory in bytes if measurable."""
-    # Preserve the statm path override used by tests and Linux.
-    if _STATM_PATH != "/proc/self/statm":
-        try:
-            with open(_STATM_PATH, encoding="utf-8") as statm:
-                fields = statm.read().split()
-                resident_pages = int(fields[1])
-                file_backed_pages = int(fields[2])
-            return max(0, resident_pages - file_backed_pages) * os.sysconf(
-                "SC_PAGE_SIZE"
-            )
-        except (OSError, ValueError, IndexError, AttributeError):
-            return None
+    """This process's ANONYMOUS resident memory in bytes - what it has
+    allocated and touched (numpy arrays, Polars buffers) - or `None` where it
+    can't be read (non-Linux).
 
-    if sys.platform.startswith("linux"):
-        try:
-            with open(_STATM_PATH, encoding="utf-8") as statm:
-                fields = statm.read().split()
-                resident_pages = int(fields[1])
-                file_backed_pages = int(fields[2])
-            return max(0, resident_pages - file_backed_pages) * os.sysconf(
-                "SC_PAGE_SIZE"
-            )
-        except (OSError, ValueError, IndexError, AttributeError):
-            return None
-
-    if os.name == "nt" and psutil is not None:
-        try:
-            # USS measures memory unique to this process, excluding shared
-            # resident pages such as many read-only mapped-file pages.
-            return int(psutil.Process(os.getpid()).memory_full_info().uss)
-        except (OSError, RuntimeError, AttributeError, psutil.Error):
-            return None
-
-    return None
+    File-backed pages are left out (`statm`'s "shared" field: memory-mapped
+    files and shared memory). The pipelines map multi-GB `.npy` matrices
+    read-only and Polars maps Parquet files; those pages are page cache the
+    kernel drops under pressure, so counting them would stop a healthy run for
+    reading a large file."""
+    try:
+        with open(_STATM_PATH) as statm:
+            fields = statm.read().split()
+            resident_pages, file_backed_pages = int(fields[1]), int(fields[2])
+    except (OSError, ValueError, IndexError):
+        return None
+    return max(0, resident_pages - file_backed_pages) * os.sysconf("SC_PAGE_SIZE")
 
 
 def current_rss_breakdown_gb() -> dict[str, float]:
-    """Return Linux RSS categories in GiB; other platforms return an empty map."""
+    """RSS split by kind, from /proc/self/status: anonymous memory (what the
+    process allocated: numpy arrays, Polars buffers) versus file-backed
+    pages (memory-mapped files such as Parquet, which the kernel can drop
+    under pressure). The watchdog's limit counts both; this says which one
+    is growing, so a file-cache effect is not mistaken for allocations."""
     breakdown: dict[str, float] = {}
-
-    if not sys.platform.startswith("linux"):
-        return breakdown
-
     try:
-        with open("/proc/self/status", encoding="utf-8") as status:
+        with open("/proc/self/status") as status:
             for line in status:
                 for key in ("RssAnon", "RssFile", "RssShmem"):
                     if line.startswith(key + ":"):
-                        breakdown[key] = round(
-                            int(line.split()[1]) / 1024**2, 2
-                        )
+                        breakdown[key] = round(int(line.split()[1]) / 1024**2, 2)
     except (OSError, ValueError, IndexError):
         pass
-
     return breakdown
 
 
@@ -110,7 +114,8 @@ def _watch_rss(
     on_exceeded: Callable[[int, int], None] = _abort_over_limit,
     interval: float = _POLL_INTERVAL_SECONDS,
 ) -> None:
-    """Stop monitoring only after the limit callback has been invoked."""
+    """Watchdog loop: returns only after calling `on_exceeded` (which, by
+    default, never returns)."""
     while True:
         rss = read_rss()
         if rss is not None and rss > max_bytes:
@@ -120,7 +125,9 @@ def _watch_rss(
 
 
 def apply_memory_limit_gb(max_memory_gb: float | None) -> None:
-    """Start one watchdog when a positive memory limit can be measured."""
+    """Stops this process if its resident memory exceeds `max_memory_gb`
+    gigabytes. `None` or `<= 0` is a no-op (no limit configured). Only the
+    first call in a process starts a watchdog; later calls are no-ops."""
     global _watchdog
 
     if not max_memory_gb or max_memory_gb <= 0:
@@ -130,7 +137,7 @@ def apply_memory_limit_gb(max_memory_gb: float | None) -> None:
         logger.warning(
             "memory_limit_unsupported_on_this_platform",
             requested_max_memory_gb=max_memory_gb,
-            reason="private resident memory could not be measured",
+            reason=f"{_STATM_PATH} is unreadable (Linux only)",
         )
         return
 
@@ -139,22 +146,17 @@ def apply_memory_limit_gb(max_memory_gb: float | None) -> None:
 
     max_bytes = int(max_memory_gb * (1024**3))
     _watchdog = threading.Thread(
-        target=_watch_rss,
-        args=(max_bytes,),
-        name="rss-memory-watchdog",
-        daemon=True,
+        target=_watch_rss, args=(max_bytes,), name="rss-memory-watchdog", daemon=True
     )
     _watchdog.start()
-
-    logger.info(
-        "memory_limit_applied",
-        max_memory_gb=max_memory_gb,
-        enforced_on="private resident memory",
-    )
+    logger.info("memory_limit_applied", max_memory_gb=max_memory_gb, enforced_on="rss")
 
 
 def apply_memory_limit_from_config() -> None:
-    """Load the configured memory cap and start monitoring when supported."""
+    """Reads `configs/data.yaml`'s `resource_limits.max_memory_gb` and
+    applies it via `apply_memory_limit_gb`. Call once, as early as
+    possible, at the top of every pipeline/service entry point's
+    `main()` - before any data is loaded."""
     data_config = load_yaml("data.yaml")
     max_memory_gb = data_config.get("resource_limits", {}).get("max_memory_gb")
     apply_memory_limit_gb(max_memory_gb)

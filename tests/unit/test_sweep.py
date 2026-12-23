@@ -1,4 +1,3 @@
-
 """The sweep job (src/agent/sweep.py, pipelines/run_sweep.py): every step is
 idempotent, nothing reads the test period, and one failing step does not stop
 the rest."""
@@ -6,13 +5,13 @@ the rest."""
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import json
 from pathlib import Path
 
 import numpy as np
 import polars as pl
 import pytest
-from filelock import FileLock
 from langgraph.checkpoint.memory import InMemorySaver
 
 from data_contracts.schemas import ActionTier, FeatureMaturity
@@ -84,10 +83,11 @@ def test_audit_trust_resolves_once_and_skips_the_test_period(tmp_path, labels, s
     store = (
         InMemoryAuditStore() if store_kind == "memory" else SQLiteAuditStore(tmp_path / "a.sqlite")
     )
-    store.add_decision(_decision("d1", "D-1", "2026-06-01"))
-    store.add_decision(_decision("d2", "D-2", "2026-06-01"))
-    store.add_decision(_decision("d3", "D-3", "2026-06-02"))
-    store.add_decision(_decision("d4", "D-4", "2026-07-20"))
+    store.add_decision(_decision("d1", "D-1", "2026-06-01"))  # failed within horizon: correct
+    store.add_decision(_decision("d2", "D-2", "2026-06-01"))  # healthy: unnecessary
+    store.add_decision(_decision("d3", "D-3", "2026-06-02"))  # censored: stays provisional
+    store.add_decision(_decision("d4", "D-4", "2026-07-20"))  # test period: never read
+    # demo fleet: wall-clock dated, so on or after the test start; never read
     store.add_decision({**_decision("demo", "D-1042", "2026-12-03")})
 
     first = sweep_module.sweep_audit_trust(
@@ -106,7 +106,7 @@ def test_audit_trust_resolves_once_and_skips_the_test_period(tmp_path, labels, s
     second = sweep_module.sweep_audit_trust(
         store, labels_path=labels, test_start=TEST_START, allow_test_outcomes=False, now=NOW
     )
-    assert second["resolved"] == 0
+    assert second["resolved"] == 0  # idempotent
 
 
 def test_audit_trust_reads_the_test_period_only_when_allowed(tmp_path, labels):
@@ -325,6 +325,7 @@ def test_drift_uses_a_rolling_window_and_reports_each_end_day_once(tmp_path, fak
     )
     out = tmp_path / "drift"
     first = sweep_module.sweep_drift(fake_kb, settings=settings, out_dir=out, test_start=TEST_START)
+    # the store's latest day (08-20) is in the test period: capped at 07-16
     assert first["current"] == ["2026-07-03", "2026-07-16"]
     assert (out / "drift_2026-07-16.json").exists()
     second = sweep_module.sweep_drift(
@@ -374,20 +375,10 @@ def test_a_held_lock_makes_the_next_run_exit_quietly(tmp_path, monkeypatch, caps
     def must_not_build(*args, **kwargs):
         raise AssertionError("a locked-out run must not open the service")
 
-    class HeldLock:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __enter__(self):
-            raise run_sweep.Timeout("lock is already held")
-
-        def __exit__(self, *args):
-            return False
-
     monkeypatch.setattr(run_sweep, "service_orchestrator", must_not_build)
-    monkeypatch.setattr(run_sweep, "FileLock", HeldLock)
-
-    assert run_sweep.main([]) == 0
+    with open(settings.lock_path, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert run_sweep.main([]) == 0
     assert "already running" in capsys.readouterr().out
 
 

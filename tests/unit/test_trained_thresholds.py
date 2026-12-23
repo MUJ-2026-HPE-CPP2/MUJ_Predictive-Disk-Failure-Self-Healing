@@ -1,4 +1,4 @@
-﻿"""The live agent and batch scoring must act on the same thresholds.
+"""The live agent and batch scoring must act on the same thresholds.
 
 `make train` tunes a threshold per action tier and records it as
 `action_tiers.json`. `pipelines/score_fleet.py` loaded it; the agent's plan
@@ -163,7 +163,7 @@ def test_no_other_module_resolves_action_tiers_on_its_own():
             continue
         # Reading the artifact, not merely naming it: `pipelines/train_model.py`
         # legitimately mentions action_tiers.json because it writes it.
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text().splitlines():
             if "action_tiers" in line and "load_dict" in line:
                 offenders.append(f"{path}: {line.strip()}")
     assert offenders == [], f"resolve via {owner} instead of: {offenders}"

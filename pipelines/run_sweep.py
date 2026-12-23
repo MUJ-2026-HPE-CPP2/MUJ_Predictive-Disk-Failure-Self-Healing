@@ -1,4 +1,3 @@
-
 """Entry point for `make sweep`: one pass of the sweep job (src/agent/sweep.py).
 
 Run it on a timer: `deploy/systemd/disk-agent-sweep.timer` (every 15 minutes)
@@ -18,11 +17,11 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fcntl
 import sys
 from pathlib import Path
 
 import yaml
-from filelock import FileLock, Timeout
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -49,26 +48,25 @@ def main(argv: list[str] | None = None) -> int:
     settings = SweepSettings.load()
     lock_path = Path(settings.lock_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"sweep already running ({lock_path} is locked); nothing to do")
+            return 0
 
-    lock = FileLock(str(lock_path), timeout=0)
-    try:
-        with lock:
-            now = args.now or dt.datetime.now(dt.UTC)
-            if now.tzinfo is None:
-                now = now.replace(tzinfo=dt.UTC)
-
-            test_start = first_test_date(yaml.safe_load(MODEL_CONFIG_PATH.read_text()))
-            with service_orchestrator() as orchestrator:
-                report = run_sweep(
-                    settings,
-                    now=now,
-                    orchestrator=orchestrator,
-                    operational_state=orchestrator.operational_state,
-                    test_start=test_start,
-                )
-    except Timeout:
-        print(f"sweep already running ({lock_path} is locked); nothing to do")
-        return 0
+        now = args.now or dt.datetime.now(dt.UTC)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=dt.UTC)
+        test_start = first_test_date(yaml.safe_load(MODEL_CONFIG_PATH.read_text()))
+        with service_orchestrator() as orchestrator:
+            report = run_sweep(
+                settings,
+                now=now,
+                orchestrator=orchestrator,
+                operational_state=orchestrator.operational_state,
+                test_start=test_start,
+            )
 
     out = Path(settings.report_dir) / f"sweep_{now.strftime('%Y%m%dT%H%M%SZ')}.json"
     write_json_atomic(out, report.to_dict())

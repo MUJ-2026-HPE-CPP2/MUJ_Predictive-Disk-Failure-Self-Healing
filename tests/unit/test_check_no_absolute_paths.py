@@ -1,11 +1,9 @@
-
 """scripts/check_no_absolute_paths.py: what counts as an absolute path, and the git wiring."""
 
 from __future__ import annotations
 
 import importlib.util
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -53,13 +51,7 @@ def test_line_numbers_and_matches_are_reported():
 
 
 def _git(cwd, *args):
-    return subprocess.run(
-        ["git", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
 
 
 def _repo(tmp_path):
@@ -71,10 +63,7 @@ def _repo(tmp_path):
 
 def _run(tmp_path, *args):
     return subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
+        ["python3", str(SCRIPT), *args], cwd=tmp_path, capture_output=True, text=True
     )
 
 
@@ -104,11 +93,8 @@ def test_staged_check_blocks_only_added_lines_and_binaries(tmp_path):
 def test_message_check_ignores_comment_lines(tmp_path):
     repo = _repo(tmp_path)
     ok = repo / "ok.txt"
-    ok.write_text(
-        "Subject\n\n# on branch /home/u/x\nBody with data/tmp/x\n"
-    )  # abs-path-ok
+    ok.write_text("Subject\n\n# on branch /home/u/x\nBody with data/tmp/x\n")  # abs-path-ok
     assert _run(repo, "--message", str(ok)).returncode == 0
-
     bad = repo / "bad.txt"
     bad.write_text("Subject\n\nran in /tmp/work/dir\n")  # abs-path-ok
     result = _run(repo, "--message", str(bad))
@@ -120,9 +106,7 @@ def test_range_check_finds_a_path_in_an_existing_commit(tmp_path):
     (repo / "a.txt").write_text("clean\n")
     _git(repo, "add", "a.txt")
     _git(repo, "commit", "-qm", "one")
-
     (repo / "a.txt").write_text("clean\npath /home/u/leak\n")  # abs-path-ok
     _git(repo, "commit", "-qam", "two")
-
     assert _run(repo, "--range", "HEAD~1..HEAD").returncode == 1
     assert _run(repo, "--range", "HEAD~1..HEAD~1").returncode == 0
