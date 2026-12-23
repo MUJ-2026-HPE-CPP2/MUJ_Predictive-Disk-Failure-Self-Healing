@@ -53,8 +53,9 @@ class StoryBundle:
     curated_drives: list[dict[str, str]]
 
 
-def load_story_bundle(bundle_dir: Path = DEFAULT_BUNDLE_DIR) -> StoryBundle:
+def load_story_bundle(bundle_dir: Path | None = None) -> StoryBundle:
     """Load the standalone drive-story bundle, falling back to `q3_replay` if needed."""
+    bundle_dir = bundle_dir or DEFAULT_BUNDLE_DIR
     if (bundle_dir / "meta.json").exists():
         meta = json.loads((bundle_dir / "meta.json").read_text())
         drives = pl.read_parquet(bundle_dir / "drives.parquet")

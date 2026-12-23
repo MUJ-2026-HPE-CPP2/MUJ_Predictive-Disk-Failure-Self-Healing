@@ -3,8 +3,205 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
+from pathlib import Path
+
+import polars as pl
+import pytest
 
 from src.dashboards.drive_story import story_data as sd
+
+CURATED = [
+    {
+        "drive_id": "2AGME2VY",
+        "tier_badge": "WARN",
+        "headline": "Put on watch, never escalated before failing",
+        "story_note": "Crossed warn cutoff.",
+    },
+    {
+        "drive_id": "ZLW18ESX",
+        "tier_badge": "CORDON",
+        "headline": "Failure prevented with a cordon",
+        "story_note": "Cordoned 30 days early.",
+    },
+    {
+        "drive_id": "VKH9THBX",
+        "tier_badge": "MIGRATE",
+        "headline": "Failure prevented with a migrate",
+        "story_note": "Migrated ahead of failure.",
+    },
+    {
+        "drive_id": "98N0B00WV97G",
+        "tier_badge": "MIGRATE · 30D LEAD",
+        "headline": "Spotted 30 days early",
+        "story_note": "Migrated 30 days before failure.",
+    },
+    {
+        "drive_id": "44G0B019V4MJ",
+        "tier_badge": "DRAIN",
+        "headline": "Failure prevented with a drain",
+        "story_note": "Drained ahead of failure.",
+    },
+    {
+        "drive_id": "ZHZ3EXFH",
+        "tier_badge": "DRAIN · GUARDRAIL",
+        "headline": "Drain stopped by HARD_MAX_DRAINS",
+        "story_note": "Approved by operator next day.",
+    },
+]
+
+
+@pytest.fixture(autouse=True)
+def _story_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Provide a self-contained 92-day story bundle so tests never need data/demo/."""
+    import streamlit as st
+
+    dates = [dt.date(2026, 7, 1) + dt.timedelta(days=k) for k in range(92)]
+    thresholds = {"warn": 0.90, "cordon": 0.95, "migrate": 0.98, "drain": 0.995}
+
+    drives = pl.DataFrame(
+        [
+            {
+                "drive_id": d["drive_id"],
+                "drive_model": "ST16000NM001G",
+                "capacity_gb": 16000.0,
+                "datacenter": "phx1",
+                "vault": "1000",
+                "pod": idx,
+            }
+            for idx, d in enumerate(CURATED)
+        ]
+    )
+
+    ts_rows = []
+    for d in CURATED:
+        for day in dates[:15]:
+            ts_rows.append(
+                {
+                    "drive_id": d["drive_id"],
+                    "date": day,
+                    "p_fail": 0.996 if d["drive_id"] == "ZHZ3EXFH" else 0.92,
+                    "reallocated_sector_count": 4.0,
+                    "current_pending_sector_count": 1.0,
+                    "power_on_hours": 12000.0,
+                }
+            )
+    timeseries = pl.DataFrame(ts_rows)
+
+    events = pl.DataFrame(
+        [
+            {
+                "drive_id": "2AGME2VY",
+                "date": dt.date(2026, 7, 1),
+                "kind": "warn",
+                "detail": "score >= warn",
+                "rules": None,
+            },
+            {
+                "drive_id": "2AGME2VY",
+                "date": dt.date(2026, 9, 19),
+                "kind": "warned_failure",
+                "detail": "failed after warn",
+                "rules": None,
+            },
+            {
+                "drive_id": "ZLW18ESX",
+                "date": dt.date(2026, 7, 2),
+                "kind": "cordon",
+                "detail": "cordoned",
+                "rules": None,
+            },
+            {
+                "drive_id": "ZLW18ESX",
+                "date": dt.date(2026, 8, 1),
+                "kind": "prevented",
+                "detail": "data safe",
+                "rules": None,
+            },
+            {
+                "drive_id": "VKH9THBX",
+                "date": dt.date(2026, 7, 5),
+                "kind": "migrate",
+                "detail": "migrated",
+                "rules": None,
+            },
+            {
+                "drive_id": "VKH9THBX",
+                "date": dt.date(2026, 8, 1),
+                "kind": "prevented",
+                "detail": "data safe",
+                "rules": None,
+            },
+            {
+                "drive_id": "98N0B00WV97G",
+                "date": dt.date(2026, 7, 2),
+                "kind": "migrate",
+                "detail": "migrated",
+                "rules": None,
+            },
+            {
+                "drive_id": "98N0B00WV97G",
+                "date": dt.date(2026, 8, 1),
+                "kind": "prevented",
+                "detail": "data safe",
+                "rules": None,
+            },
+            {
+                "drive_id": "44G0B019V4MJ",
+                "date": dt.date(2026, 8, 9),
+                "kind": "drain",
+                "detail": "drained",
+                "rules": None,
+            },
+            {
+                "drive_id": "44G0B019V4MJ",
+                "date": dt.date(2026, 9, 5),
+                "kind": "prevented",
+                "detail": "data safe",
+                "rules": None,
+            },
+            {
+                "drive_id": "ZHZ3EXFH",
+                "date": dt.date(2026, 7, 1),
+                "kind": "review_requested",
+                "detail": "stopped by HARD_MAX_DRAINS",
+                "rules": "HARD_MAX_DRAINS",
+            },
+            {
+                "drive_id": "ZHZ3EXFH",
+                "date": dt.date(2026, 7, 2),
+                "kind": "review_approved",
+                "detail": "approved by operator",
+                "rules": None,
+            },
+            {
+                "drive_id": "ZHZ3EXFH",
+                "date": dt.date(2026, 7, 2),
+                "kind": "drain",
+                "detail": "drained",
+                "rules": None,
+            },
+        ]
+    )
+
+    bundle_dir = tmp_path / "q3_drive_story"
+    bundle_dir.mkdir()
+    drives.write_parquet(bundle_dir / "drives.parquet")
+    timeseries.write_parquet(bundle_dir / "timeseries.parquet")
+    events.write_parquet(bundle_dir / "events.parquet")
+    (bundle_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "scorer": "stack_test",
+                "action_thresholds": thresholds,
+                "dates": [d.isoformat() for d in dates],
+                "curated_drives": CURATED,
+            }
+        )
+    )
+    monkeypatch.setattr(sd, "DEFAULT_BUNDLE_DIR", bundle_dir)
+    st.cache_resource.clear()
+    return bundle_dir
 
 
 def test_bundle_covers_all_four_action_tiers() -> None:
