@@ -4,7 +4,7 @@
 	ingest-backblaze ingest-synthetic-stub build-silver build-features build-labels train experiment-model clean-kept full-experiment full-pipeline \
 	build-sequences train-lstm train-sequence train-merged train-all agent-models merged-tables tune-blend-weights recall-policy pack-merged-scores unpack-merged-scores score-fleet plots \
 	agent-demo agent-fleet agent-pit family-calibration plot-late-hits dashboard api final-report \
-	demo-q3-scores demo-q3-replay demo-q3 demo-q3-app
+	demo-q3-scores demo-q3-replay demo-q3 demo-q3-app demo-q3-package
 
 # --- setup -----------------------------------------------------------------
 
@@ -115,6 +115,21 @@ demo-q3:
 
 demo-q3-app:
 	uv run streamlit run src/dashboards/demo/app.py
+
+# The recorded replay as dist/q3-replay-demo-<sha>.tgz, to install in another folder or on
+# another computer (scripts/demo_package/INSTALL.md). Code from HEAD; ARGS=<rev> for another.
+demo-q3-package:
+	scripts/package_demo.sh $(ARGS)
+
+# Standalone single-drive 90-day MAPE-K story demo (warn / cordon / migrate / drain).
+demo-drive-story:
+	uv run python -m pipelines.build_drive_story $(ARGS)
+
+demo-drive-app:
+	uv run streamlit run src/dashboards/drive_story/app.py
+
+demo-drive-package:
+	scripts/package_drive_demo.sh $(ARGS)
 
 # --- the agent's validation evidence on the chronological run (runbook 1.1.9) ----------------
 # Point-in-time snapshots on the validation window, 30-day horizon, and the knowledge store, both from the
