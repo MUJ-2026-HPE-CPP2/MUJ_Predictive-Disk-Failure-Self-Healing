@@ -12,11 +12,13 @@ import yaml
 from src.dashboards.demo import view
 
 view.page_chrome()
-st.markdown(
+h_left, h_right = st.columns([8.5, 1.5], vertical_alignment="center")
+h_left.markdown(
     '<div class="hero-title">Under the hood</div><div class="hero-sub">What the replay is '
     "built from, how good the model is on this window, and what to keep in mind.</div>",
     unsafe_allow_html=True,
 )
+view.theme_toggle(h_right, width="stretch")
 
 meta_path = view.BUNDLE_DIR / "meta.json"
 meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}

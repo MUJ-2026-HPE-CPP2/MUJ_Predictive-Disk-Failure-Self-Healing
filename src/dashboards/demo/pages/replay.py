@@ -192,7 +192,9 @@ def _scrubbed() -> None:
     ss.stop_at = None
 
 
-b1, b2, b3, b4, b5, b6 = st.columns([1.1, 1.3, 1.2, 1.1, 2.2, 4.1], vertical_alignment="center")
+b1, b2, b3, b4, b5, b6, b7 = st.columns(
+    [1.1, 1.3, 1.2, 1.1, 2.2, 2.9, 1.2], vertical_alignment="center"
+)
 b1.button(
     "⏸ Pause" if ss.playing else "▶ Play", on_click=_toggle_play, type="primary", width="stretch"
 )
@@ -214,6 +216,7 @@ b5.segmented_control("Speed", list(SPEEDS), key="speed", label_visibility="colla
 if b6.button("🔎 Open spotlight", help="Open the drive picked in the sidebar"):
     s = featured[pick]
     open_spotlight(s["drive_id"], s["reason"])
+view.theme_toggle(b7, width="stretch")
 
 interval = 1.0 / SPEEDS.get(ss.speed or "2×", 2.0)
 

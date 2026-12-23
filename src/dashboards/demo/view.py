@@ -17,6 +17,7 @@ from src.dashboards.demo import components as c
 from src.simulator.replay import FAILURE_KINDS
 
 DEMO_CONFIG = Path("configs/demo.yaml")
+THEME_KEY = "demo_theme"
 # Overridable so the app can be pointed at another recording (and tested on a tiny one).
 BUNDLE_DIR = Path(os.environ.get("DEMO_BUNDLE_DIR", "data/demo/q3_replay"))
 SCORES_DIR = Path(os.environ.get("DEMO_SCORES_DIR", "data/tmp/demo_q3/daily_scores"))
@@ -27,8 +28,32 @@ def demo_config() -> dict[str, Any]:
     return yaml.safe_load(DEMO_CONFIG.read_text())
 
 
-def page_chrome() -> None:
-    st.markdown(c.CSS, unsafe_allow_html=True)
+def current_theme() -> str:
+    """The active UI theme ('dark' or 'light'), kept in session state across pages."""
+    value = st.session_state.setdefault(THEME_KEY, "dark")
+    return "light" if value == "light" else "dark"
+
+
+def toggle_theme() -> None:
+    st.session_state[THEME_KEY] = "light" if current_theme() == "dark" else "dark"
+
+
+def theme_toggle(slot: Any = None, *, width: str = "content") -> None:
+    """A button that switches the demo app between dark and light modes."""
+    target = st if slot is None else slot
+    is_dark = current_theme() == "dark"
+    target.button(
+        "Light mode" if is_dark else "Dark mode",
+        icon=":material/light_mode:" if is_dark else ":material/dark_mode:",
+        on_click=toggle_theme,
+        key="theme_toggle",
+        help="Switch to light mode" if is_dark else "Switch to dark mode",
+        width=width,
+    )
+
+
+def page_chrome(theme: str | None = None) -> None:
+    st.markdown(c.css_for(theme or current_theme()), unsafe_allow_html=True)
 
 
 def cost_sidebar() -> dict[str, Any]:
@@ -135,6 +160,7 @@ def fleet_and_feed(
     """The fleet map and the decision feed; with `model`, the model panel between them.
     With `hover` (components.hover_points), the map is a chart whose drives show their
     score on mouse-over; without, a plain image (cheaper, for playback)."""
+    theme = current_theme()
     if model:
         left, middle, right = st.columns([1.38, 1.17, 1.02])
         with middle:
@@ -159,26 +185,28 @@ def fleet_and_feed(
             states,
             risk_idx=risk["drive_idx"].to_numpy() if risk.height else None,
             risk_bucket=risk["bucket"].to_numpy() if risk.height else None,
-            highlights=c.highlight_events(events_today),
+            highlights=c.highlight_events(events_today, theme=theme),
+            theme=theme,
         )
         with st.container(key="fleetmap"):
             if hover is not None:
-                st.altair_chart(c.fleet_hover_chart(image, hover), width="stretch")
+                st.altair_chart(c.fleet_hover_chart(image, hover, theme=theme), width="stretch")
             else:
                 st.image(image, width="stretch", output_format="PNG")
-        st.markdown(c.legend_html(), unsafe_allow_html=True)
+        st.markdown(c.legend_html(theme=theme), unsafe_allow_html=True)
     with right:
         st.markdown('<div class="section">What the agent did today</div>', unsafe_allow_html=True)
-        items, warns = c.feed_items(events_today)
+        items, warns = c.feed_items(events_today, theme=theme)
         with st.container(height=feed_height, border=False):
-            st.markdown(c.feed_html(items, warns), unsafe_allow_html=True)
+            st.markdown(c.feed_html(items, warns, theme=theme), unsafe_allow_html=True)
 
 
 def model_panel(model: dict[str, Any]) -> None:
     """The frozen scorer: what it predicts, what it learned from, how it decides, and the
     features it leans on most (model.json, pipelines/replay_quarter.py)."""
+    theme = current_theme()
     st.markdown('<div class="section">The model</div>', unsafe_allow_html=True)
-    st.markdown(c.model_card_html(model), unsafe_allow_html=True)
+    st.markdown(c.model_card_html(model, theme=theme), unsafe_allow_html=True)
     st.markdown(
         '<div class="section">What it looks at most <span class="sub">· share of Stage 1\'s '
         "decisions (gain)</span></div>",
@@ -197,6 +225,8 @@ def charts(
 ) -> None:
     """Cost, outcomes and where the failures went; with `risk_counts`, the risk the model
     sees beside them."""
+    theme = current_theme()
+    p = c.get_palette(theme)
     widths = [1.0, 1.0, 0.85] + ([1.0] if risk_counts is not None else [])
     cols = st.columns(widths)
     with cols[0]:
@@ -204,33 +234,35 @@ def charts(
             '<div class="section">Cumulative cost'
             + c.chips_html(
                 [
-                    ("Replace on failure", c.REACTIVE),
-                    ("With the agent", c.PROTECTED),
-                    ("savings", c.GOOD),
+                    ("Replace on failure", p.reactive),
+                    ("With the agent", p.protected),
+                    ("savings", p.good),
                 ]
             )
             + "</div>",
             unsafe_allow_html=True,
         )
         st.altair_chart(
-            c.cost_chart(timeline, dates, upto, height=height, legend=False), width="stretch"
+            c.cost_chart(timeline, dates, upto, height=height, legend=False, theme=theme),
+            width="stretch",
         )
     with cols[1]:
         st.markdown(
             '<div class="section">Failures each day'
             + c.chips_html(
                 [
-                    ("Prevented", c.GOOD),
-                    ("Failed after a warning", c.SERIOUS),
-                    ("Failed after a false alarm", c.LATE),
-                    ("Unplanned", c.CRITICAL),
+                    ("Prevented", p.good),
+                    ("Failed after a warning", p.serious),
+                    ("Failed after a false alarm", p.late),
+                    ("Unplanned", p.critical),
                 ]
             )
             + "</div>",
             unsafe_allow_html=True,
         )
         st.altair_chart(
-            c.outcomes_chart(events, dates, upto, height=height, legend=False), width="stretch"
+            c.outcomes_chart(events, dates, upto, height=height, legend=False, theme=theme),
+            width="stretch",
         )
     with cols[2]:
         st.markdown(
@@ -240,20 +272,22 @@ def charts(
         mix = c.failure_mix(events, upto)
         donut, legend = st.columns([1, 1.15], vertical_alignment="center")
         with donut:
-            st.altair_chart(c.failure_mix_chart(mix, height=height), width="content")
+            st.altair_chart(c.failure_mix_chart(mix, height=height, theme=theme), width="content")
         with legend:
-            st.markdown(c.failure_mix_html(mix), unsafe_allow_html=True)
+            st.markdown(c.failure_mix_html(mix, theme=theme), unsafe_allow_html=True)
     if risk_counts is not None:
         with cols[3]:
             st.markdown(
                 '<div class="section">Risk the model sees <span class="sub">· drives per level'
                 "</span>"
-                + c.chips_html([(c.RISK_LEVELS[k], c.RISK_RAMP[k]) for k in c.RISK_LEVELS])
+                + c.chips_html([(c.RISK_LEVELS[k], p.risk_ramp[k]) for k in c.RISK_LEVELS])
                 + "</div>",
                 unsafe_allow_html=True,
             )
             st.altair_chart(
-                c.risk_trend_chart(risk_counts, dates, upto, height=height, legend=False),
+                c.risk_trend_chart(
+                    risk_counts, dates, upto, height=height, legend=False, theme=theme
+                ),
                 width="stretch",
             )
 
@@ -307,22 +341,27 @@ def spotlight(
     mine = events.filter(pl.col("drive_id") == drive_id).sort("date")
     if series is None or series.is_empty():
         series = drive_series(drive_id, tuple(dates))
+    theme = current_theme()
+    p = c.get_palette(theme)
+    styles = c.event_style(p)
     st.markdown(f"#### `{drive_id}` · {c._model(row)}")
     st.caption(" · ".join(x for x in [c._where(row), reason or ""] if x))
     marks = []
     for e in mine.iter_rows(named=True):
         if e["kind"] in ("cordon", "migrate", "drain"):
-            marks.append({"date": e["date"], "label": f"agent: {e['kind']}", "color": c.PROTECTED})
+            marks.append({"date": e["date"], "label": f"agent: {e['kind']}", "color": p.protected})
         elif e["kind"] in FAILURE_KINDS and not e["after_window"]:
             marks.append(
-                {"date": e["date"], "label": "drive failed", "color": c.EVENT_STYLE[e["kind"]][2]}
+                {"date": e["date"], "label": "drive failed", "color": styles[e["kind"]][2]}
             )
         elif e["kind"] == "review_requested":
-            marks.append({"date": e["date"], "label": "sent for approval", "color": c.REVIEW})
+            marks.append({"date": e["date"], "label": "sent for approval", "color": p.review})
     # one marker per label (the first time it happens)
     marks = list({m["label"]: m for m in reversed(marks)}.values())[::-1]
     if series.height:
-        st.altair_chart(c.spotlight_chart(series, thresholds, marks, dates), width="stretch")
+        st.altair_chart(
+            c.spotlight_chart(series, thresholds, marks, dates, theme=theme), width="stretch"
+        )
     for e in mine.iter_rows(named=True):
         icon, headline, _ = c.EVENT_STYLE.get(e["kind"], ("•", e["kind"], ""))
         st.markdown(f"{icon} **{e['date']:%b %d}** · {headline} · {e['detail']}")
@@ -385,7 +424,9 @@ def performance_panel(
             )
             or "cordon"
         )
-        st.altair_chart(c.model_perf_chart(daily, tier, dates, day), width="stretch")
+        st.altair_chart(
+            c.model_perf_chart(daily, tier, dates, day, theme=current_theme()), width="stretch"
+        )
         st.caption(
             f"Each day, every drive the model scores at or above the {c.TIER_LABELS[tier].lower()} "
             "line is checked against what really happened in the next 30 days. **Precision**: of "

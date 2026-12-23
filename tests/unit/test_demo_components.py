@@ -422,3 +422,78 @@ def test_failure_mix_counts_each_real_failure_once_and_up_to_the_day(tmp_path):
     empty = c.failure_mix(events.head(0), d0)
     c.failure_mix_chart(empty).to_dict()
     assert "<b>0</b>" in c.failure_mix_html(empty)
+
+
+def test_light_and_dark_palettes_and_renderers(bundle_dir):
+    assert c.LIGHT.surface != c.DARK.surface
+    assert c.LIGHT.panel != c.DARK.panel
+    assert c.LIGHT.text != c.DARK.text
+    assert c.LIGHT.grid != c.DARK.grid
+    assert c.LIGHT.healthy != c.DARK.healthy
+
+    dark_css = c.css_for("dark")
+    light_css = c.css_for("light")
+    assert "color-scheme: dark" in dark_css
+    assert "color-scheme: light" in light_css
+    assert c.LIGHT.surface in light_css
+    assert c.LIGHT.panel in light_css
+    assert c.LIGHT.text in light_css
+    assert '[data-testid="stDataFrame"] canvas' in light_css
+
+    b = c.load_bundle(bundle_dir)
+    m = b.meta["map"]
+    layout = c.fleet_layout(b.drives, m["height"], m["width"], m["labels"])
+    states = np.zeros(b.drives.height, dtype=np.int8)
+    a = int(b.drives.filter(pl.col("drive_id") == "A")["drive_idx"].item())
+    states[a] = STATE_CODES["prevented"]
+    img_light = np.asarray(c.render_fleet(layout, states, theme="light"))
+    assert tuple(img_light[0, 0]) == c._rgb(c.LIGHT.surface)
+    y = (int(layout.rows[a]) + c.HEADER) * c.SCALE
+    x = (int(layout.cols[a]) + c.GUTTER) * c.SCALE
+    assert tuple(img_light[y, x]) == c._rgb(c.LIGHT.good)
+
+    timeline = c.costs_of(b.events, b.dates, fx.DEMO_CONFIG["costs"])
+    cost_spec = c.cost_chart(timeline, b.dates, b.dates[-1], theme="light").to_dict()
+    assert c.LIGHT.text_2 in json.dumps(cost_spec)
+    assert c.LIGHT.surface in json.dumps(cost_spec)
+
+    out_spec = c.outcomes_chart(b.events, b.dates, b.dates[-1], theme="light").to_dict()
+    assert c.LIGHT.surface in json.dumps(out_spec)
+    assert c.LIGHT.text_2 in json.dumps(out_spec)
+
+    mix = c.failure_mix(b.events, b.dates[-1])
+    mix_spec = c.failure_mix_chart(mix, theme="light").to_dict()
+    assert c.LIGHT.text in json.dumps(mix_spec)
+    assert c.LIGHT.surface in json.dumps(mix_spec)
+    assert c.LIGHT.good in c.failure_mix_html(mix, theme="light")
+
+    risk_spec = c.risk_trend_chart(
+        c.risk_counts(b.risk), b.dates, b.dates[-1], theme="light"
+    ).to_dict()
+    assert c.LIGHT.risk_ramp[1] in json.dumps(risk_spec)
+    assert c.LIGHT.surface in json.dumps(risk_spec)
+
+    assert c.LIGHT.risk_ramp[4] in c.model_card_html(MODEL, theme="light")
+    assert c.LIGHT.watch in c.feed_html([], 2, theme="light")
+    assert c.LIGHT.healthy in c.legend_html(theme="light")
+
+
+@pytest.mark.parametrize("page", ["replay.py", "under_the_hood.py", "live.py"])
+def test_theme_toggle_switches_between_dark_and_light(bundle_dir, page, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("DEMO_BUNDLE_DIR", str(bundle_dir))
+    monkeypatch.setenv("DEMO_SCORES_DIR", str(bundle_dir.parent / "scores"))
+    at = AppTest.from_file(str(PAGES / page), default_timeout=60).run()
+    assert not at.exception, [e.message for e in at.exception]
+    assert at.session_state.demo_theme == "dark"
+    toggle = next(b for b in at.button if b.label == "Light mode")
+    toggle.click().run()
+    assert not at.exception, [e.message for e in at.exception]
+    assert at.session_state.demo_theme == "light"
+    assert any("color-scheme: light" in m.value for m in at.markdown)
+    toggle_back = next(b for b in at.button if b.label == "Dark mode")
+    toggle_back.click().run()
+    assert not at.exception, [e.message for e in at.exception]
+    assert at.session_state.demo_theme == "dark"
+    assert any("color-scheme: dark" in m.value for m in at.markdown)

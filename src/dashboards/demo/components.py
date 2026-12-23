@@ -3,10 +3,11 @@
 Pure functions (fleet raster, costs, feed text) are kept apart from the Streamlit
 calls so they can be unit-tested (tests/unit/test_demo_components.py).
 
-Colour: a dark surface; the fleet map uses the status palette for outcomes (good =
-prevented, serious = failed after a warning, critical = unplanned failure), blue for
-drives the agent protected, yellow for drives on watch, violet for decisions waiting
-on a person. Every colour on screen also has a label (legend chips, feed text).
+Colour: dark (default) and light palettes; the fleet map uses the status palette for
+outcomes (good = prevented, serious = failed after a warning, critical = unplanned
+failure), blue for drives the agent protected, yellow for drives on watch, violet for
+decisions waiting on a person. Every colour on screen also has a label (legend chips,
+feed text).
 """
 
 from __future__ import annotations
@@ -27,68 +28,231 @@ from src.simulator.replay import STATE_CODES, cost_timeline
 
 # --- palette ---------------------------------------------------------------------------
 
-SURFACE = "#0e1117"
-PANEL = "#161b22"
-TEXT = "#e6edf3"
-TEXT_2 = "#9aa4af"
-GRID = "#30363d"
-HEALTHY = "#2a3441"
-WATCH = "#d28e05"
-REVIEW = "#9887ef"
-PROTECTED = "#338ced"
-GOOD = "#0aac23"
-SERIOUS = "#f18a59"
-CRITICAL = "#dc3c3d"
-MUTED = "#5b6573"
-LATE = "#c9a0dc"  # acted on, a false alarm at 30 days, failed later: an uncredited early warning
-FEATURE_BAR = "#7d8fb3"  # the model panel's feature bars (one series)
-REACTIVE = "#e76624"  # categorical slot 2 (orange), the "without the agent" series
 
-STATE_COLORS = {
-    "healthy": HEALTHY,
-    "warned": WATCH,
-    "review": REVIEW,
-    "cordon": PROTECTED,
-    "migrate": PROTECTED,
-    "drain": PROTECTED,
-    "prevented": GOOD,
-    "warned_failure": SERIOUS,
-    "surprise": CRITICAL,
-    "false_alarm": MUTED,
-    "declined": MUTED,
-    "late_failure": LATE,
-}
+@dataclass(frozen=True)
+class Palette:
+    """Colour tokens for the demo dashboard (dark and light themes)."""
 
-# Short labels: the legend sits on one line under the (compact) fleet map.
-LEGEND = (
-    ("Healthy", HEALTHY),
-    ("On watch", WATCH),
-    ("Needs approval", REVIEW),
-    ("Protected", PROTECTED),
-    ("Prevented", GOOD),
-    ("Failed after warning", SERIOUS),
-    ("Unplanned", CRITICAL),
-    ("Failed after false alarm", LATE),
-    ("False alarm", MUTED),
+    name: str
+    surface: str
+    panel: str
+    panel_hover: str
+    secondary_bg: str
+    input_bg: str
+    topbar_bg: str
+    text: str
+    text_2: str
+    grid: str
+    shadow: str
+    grid_opacity: float
+    healthy: str
+    watch: str
+    review: str
+    protected: str
+    good: str
+    serious: str
+    critical: str
+    muted: str
+    late: str  # acted on, a false alarm at 30 days, failed later: an uncredited early warning
+    feature_bar: str  # the model panel's feature bars (one series)
+    reactive: str  # categorical slot 2 (orange), the "without the agent" series
+    precision: str
+    recall: str  # categorical slot 3 (aqua)
+    risk_ramp: dict[int, str]
+    tour_bg_start: str
+    tour_bg_end: str
+    tour_border: str
+    alert_info_bg: str
+    alert_info_border: str
+    alert_info_text: str
+    alert_ok_bg: str
+    alert_ok_border: str
+    alert_ok_text: str
+    alert_err_bg: str
+    alert_err_border: str
+    alert_err_text: str
+    alert_warn_bg: str
+    alert_warn_border: str
+    alert_warn_text: str
+
+
+DARK = Palette(
+    name="dark",
+    surface="#0e1117",
+    panel="#161b22",
+    panel_hover="#1f2630",
+    secondary_bg="#161b22",
+    input_bg="#0e1117",
+    topbar_bg="rgba(14,17,23,0.95)",
+    text="#e6edf3",
+    text_2="#9aa4af",
+    grid="#30363d",
+    shadow="rgba(0,0,0,0.4)",
+    grid_opacity=0.5,
+    healthy="#2a3441",
+    watch="#d28e05",
+    review="#9887ef",
+    protected="#338ced",
+    good="#0aac23",
+    serious="#f18a59",
+    critical="#dc3c3d",
+    muted="#5b6573",
+    late="#c9a0dc",
+    feature_bar="#7d8fb3",
+    reactive="#e76624",
+    precision="#338ced",
+    recall="#00a888",
+    risk_ramp={1: "#6b5320", 2: "#a87a17", 3: "#de9a1f", 4: "#ffc94d"},
+    tour_bg_start="rgba(51,140,237,.18)",
+    tour_bg_end="rgba(51,140,237,.04)",
+    tour_border="rgba(51,140,237,.45)",
+    alert_info_bg="rgba(51,140,237,.14)",
+    alert_info_border="rgba(51,140,237,.4)",
+    alert_info_text="#a8d1ff",
+    alert_ok_bg="rgba(10,172,35,.14)",
+    alert_ok_border="rgba(10,172,35,.4)",
+    alert_ok_text="#9ef0a9",
+    alert_err_bg="rgba(220,60,61,.14)",
+    alert_err_border="rgba(220,60,61,.4)",
+    alert_err_text="#ffb3b4",
+    alert_warn_bg="rgba(210,142,5,.14)",
+    alert_warn_border="rgba(210,142,5,.4)",
+    alert_warn_text="#f7d589",
 )
 
+LIGHT = Palette(
+    name="light",
+    surface="#f6f8fa",
+    panel="#ffffff",
+    panel_hover="#eef2f6",
+    secondary_bg="#eef2f6",
+    input_bg="#ffffff",
+    topbar_bg="rgba(246,248,250,0.96)",
+    text="#1f2328",
+    text_2="#59636e",
+    grid="#d0d7de",
+    shadow="rgba(31,35,40,0.12)",
+    grid_opacity=0.7,
+    healthy="#cbd5e1",
+    watch="#b77900",
+    review="#6f42c1",
+    protected="#0969da",
+    good="#1a7f37",
+    serious="#d96b27",
+    critical="#cf222e",
+    muted="#6e7781",
+    late="#8e4ec6",
+    feature_bar="#546e96",
+    reactive="#c9510c",
+    precision="#0969da",
+    recall="#0a8770",
+    risk_ramp={1: "#e6c77a", 2: "#d99b1e", 3: "#b87400", 4: "#8a4b00"},
+    tour_bg_start="rgba(9,105,218,.12)",
+    tour_bg_end="rgba(9,105,218,.03)",
+    tour_border="rgba(9,105,218,.35)",
+    alert_info_bg="#ddf4ff",
+    alert_info_border="rgba(9,105,218,.35)",
+    alert_info_text="#0a3069",
+    alert_ok_bg="#dafbe1",
+    alert_ok_border="rgba(26,127,55,.35)",
+    alert_ok_text="#116329",
+    alert_err_bg="#ffebe9",
+    alert_err_border="rgba(207,34,46,.35)",
+    alert_err_text="#82071e",
+    alert_warn_bg="#fff8c5",
+    alert_warn_border="rgba(183,121,0,.4)",
+    alert_warn_text="#6b4400",
+)
+
+THEMES: dict[str, Palette] = {"dark": DARK, "light": LIGHT}
+ThemeArg = str | Palette
+
+
+def get_palette(theme: ThemeArg | None = None) -> Palette:
+    """Resolve a theme name or Palette to a Palette (defaults to dark)."""
+    if isinstance(theme, Palette):
+        return theme
+    return THEMES.get(theme or "dark", DARK)
+
+
+# Backwards-compatible dark defaults (used by existing tests and callers).
+SURFACE = DARK.surface
+PANEL = DARK.panel
+TEXT = DARK.text
+TEXT_2 = DARK.text_2
+GRID = DARK.grid
+HEALTHY = DARK.healthy
+WATCH = DARK.watch
+REVIEW = DARK.review
+PROTECTED = DARK.protected
+GOOD = DARK.good
+SERIOUS = DARK.serious
+CRITICAL = DARK.critical
+MUTED = DARK.muted
+LATE = DARK.late
+FEATURE_BAR = DARK.feature_bar
+REACTIVE = DARK.reactive
+
+
+def state_colors(theme: ThemeArg = "dark") -> dict[str, str]:
+    p = get_palette(theme)
+    return {
+        "healthy": p.healthy,
+        "warned": p.watch,
+        "review": p.review,
+        "cordon": p.protected,
+        "migrate": p.protected,
+        "drain": p.protected,
+        "prevented": p.good,
+        "warned_failure": p.serious,
+        "surprise": p.critical,
+        "false_alarm": p.muted,
+        "declined": p.muted,
+        "late_failure": p.late,
+    }
+
+
+def legend(theme: ThemeArg = "dark") -> tuple[tuple[str, str], ...]:
+    p = get_palette(theme)
+    return (
+        ("Healthy", p.healthy),
+        ("On watch", p.watch),
+        ("Needs approval", p.review),
+        ("Protected", p.protected),
+        ("Prevented", p.good),
+        ("Failed after warning", p.serious),
+        ("Unplanned", p.critical),
+        ("Failed after false alarm", p.late),
+        ("False alarm", p.muted),
+    )
+
+
+def event_style(theme: ThemeArg = "dark") -> dict[str, tuple[str, str, str]]:
+    """kind -> (icon, headline, colour), for the feed and the toasts."""
+    p = get_palette(theme)
+    return {
+        "prevented": ("🛡️", "Failure prevented", p.good),
+        "surprise": ("⚠️", "Unplanned failure", p.critical),
+        "warned_failure": ("🟠", "Failed after a warning", p.serious),
+        "late_failure": ("🟣", "Failed after a false alarm", p.late),
+        "false_alarm": ("◻️", "False alarm", p.muted),
+        "drain": ("⏏️", "Drained", p.protected),
+        "migrate": ("🔀", "Data migrated off", p.protected),
+        "cordon": ("🚧", "Cordoned", p.protected),
+        "review_requested": ("✋", "Needs a human decision", p.review),
+        "review_approved": ("✅", "Approved by operator", p.review),
+        "review_rejected": ("🚫", "Declined by operator", p.review),
+        "review_expired": ("⌛", "Failed while awaiting approval", p.critical),
+        "warn": ("👁️", "Put on watch", p.watch),
+        "outcome_pending": ("⏳", "Outcome not known yet", p.muted),
+    }
+
+
+STATE_COLORS = state_colors(DARK)
+# Short labels: the legend sits on one line under the (compact) fleet map.
+LEGEND = legend(DARK)
 #: kind -> (icon, headline, colour), for the feed and the toasts
-EVENT_STYLE: dict[str, tuple[str, str, str]] = {
-    "prevented": ("🛡️", "Failure prevented", GOOD),
-    "surprise": ("⚠️", "Unplanned failure", CRITICAL),
-    "warned_failure": ("🟠", "Failed after a warning", SERIOUS),
-    "late_failure": ("🟣", "Failed after a false alarm", LATE),
-    "false_alarm": ("◻️", "False alarm", MUTED),
-    "drain": ("⏏️", "Drained", PROTECTED),
-    "migrate": ("🔀", "Data migrated off", PROTECTED),
-    "cordon": ("🚧", "Cordoned", PROTECTED),
-    "review_requested": ("✋", "Needs a human decision", REVIEW),
-    "review_approved": ("✅", "Approved by operator", REVIEW),
-    "review_rejected": ("🚫", "Declined by operator", REVIEW),
-    "review_expired": ("⌛", "Failed while awaiting approval", CRITICAL),
-    "warn": ("👁️", "Put on watch", WATCH),
-    "outcome_pending": ("⏳", "Outcome not known yet", MUTED),
-}
+EVENT_STYLE: dict[str, tuple[str, str, str]] = event_style(DARK)
 #: feed order within a day: outcomes first, then people, then actions
 FEED_PRIORITY = {k: i for i, k in enumerate(EVENT_STYLE)}
 
@@ -98,9 +262,21 @@ def _rgb(hex_color: str) -> tuple[int, int, int]:
     return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
 
 
-STATE_LUT = np.zeros((max(STATE_CODES.values()) + 1, 3), dtype=np.uint8)
-for _name, _code in STATE_CODES.items():
-    STATE_LUT[_code] = _rgb(STATE_COLORS[_name])
+def _build_state_lut(theme: ThemeArg = "dark") -> np.ndarray:
+    colors = state_colors(theme)
+    lut = np.zeros((max(STATE_CODES.values()) + 1, 3), dtype=np.uint8)
+    for name, code in STATE_CODES.items():
+        lut[code] = _rgb(colors[name])
+    return lut
+
+
+_STATE_LUTS: dict[str, np.ndarray] = {name: _build_state_lut(p) for name, p in THEMES.items()}
+STATE_LUT = _STATE_LUTS["dark"]
+
+
+def state_lut(theme: ThemeArg = "dark") -> np.ndarray:
+    p = get_palette(theme)
+    return _STATE_LUTS[p.name]
 
 
 # --- the bundle --------------------------------------------------------------------------
@@ -188,38 +364,40 @@ def render_fleet(
     risk_idx: np.ndarray | None = None,
     risk_bucket: np.ndarray | None = None,
     highlights: list[tuple[int, str]] | None = None,
+    theme: ThemeArg = "dark",
 ) -> Image.Image:
     """The fleet as one pixel per drive (scaled by SCALE): datacenter blocks top to
     bottom, vault tiles of 20 pods x 60 slots. `states` is the per-drive display code;
     drives at or above the warn tier that the agent has not touched glow faintly by
     tier; `highlights` (drive_idx, colour) are today's events, drawn as rings."""
+    p = get_palette(theme)
     canvas = np.empty((layout.height + HEADER, layout.width + GUTTER, 3), dtype=np.uint8)
-    canvas[:] = _rgb(SURFACE)
-    colors = STATE_LUT[states]
+    canvas[:] = _rgb(p.surface)
+    colors = state_lut(p)[states]
     if risk_idx is not None and risk_bucket is not None and risk_idx.size:
         untouched = states[risk_idx] == STATE_CODES["healthy"]
         idx = risk_idx[untouched]
         alpha = (0.25 + 0.15 * risk_bucket[untouched].astype(np.float32))[:, None]
         base = colors[idx].astype(np.float32)
-        colors[idx] = (base * (1 - alpha) + np.array(_rgb(WATCH)) * alpha).astype(np.uint8)
+        colors[idx] = (base * (1 - alpha) + np.array(_rgb(p.watch)) * alpha).astype(np.uint8)
     canvas[layout.rows + HEADER, layout.cols + GUTTER] = colors
     big = np.repeat(np.repeat(canvas, SCALE, axis=0), SCALE, axis=1)
     image = Image.fromarray(big)
     draw = ImageDraw.Draw(image)
     font = _font(40)
     small = _font(30)
-    draw.text((8, 2), "DATA CENTER", fill=TEXT_2, font=_font(36))
-    draw.line((8, HEADER * SCALE - 8, GUTTER * SCALE - 16, HEADER * SCALE - 8), fill=GRID, width=2)
+    draw.text((8, 2), "DATA CENTER", fill=p.text_2, font=_font(36))
+    draw.line((8, HEADER * SCALE - 8, GUTTER * SCALE - 16, HEADER * SCALE - 8), fill=p.grid, width=2)
     starts = [label["row"] for label in layout.labels] + [layout.height]
     for k, label in enumerate(layout.labels):
         y = (label["row"] + HEADER) * SCALE
-        draw.text((8, y), label["name"], fill=TEXT, font=font)
+        draw.text((8, y), label["name"], fill=p.text, font=font)
         count = drive_count(label["drives"])
         if starts[k + 1] - label["row"] >= LABEL_ROWS:
-            draw.text((8, y + 44), count, fill=TEXT_2, font=small)
+            draw.text((8, y + 44), count, fill=p.text_2, font=small)
         else:  # a short band: the count beside the name, so it never runs into the next one
             x = 8 + draw.textlength(label["name"], font=font) + 10
-            draw.text((x, y + 8), count, fill=TEXT_2, font=small)
+            draw.text((x, y + 8), count, fill=p.text_2, font=small)
     for drive_idx, color in highlights or []:
         if drive_idx < 0:
             continue
@@ -309,13 +487,19 @@ def hover_points(
     return pl.DataFrame(rows)
 
 
-def fleet_hover_chart(image: Image.Image, points: pl.DataFrame, height: int = MAP_HEIGHT):
+def fleet_hover_chart(
+    image: Image.Image,
+    points: pl.DataFrame,
+    height: int = MAP_HEIGHT,
+    theme: ThemeArg = "dark",
+):
     """The rendered fleet map as a chart background, with a hover target on each drive
     in `points` (hover_points) showing its score and status. Image and targets share the
     image's pixel coordinates, so they stay aligned at any width."""
     import base64
     import io
 
+    p = get_palette(theme)
     buf = io.BytesIO()
     image.save(buf, format="PNG", optimize=False)
     uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
@@ -337,7 +521,7 @@ def fleet_hover_chart(image: Image.Image, points: pl.DataFrame, height: int = MA
     if points.height:
         layers.append(
             alt.Chart(alt.Data(values=points.to_dicts()))
-            .mark_circle(size=70, opacity=0.01, color=TEXT)
+            .mark_circle(size=70, opacity=0.01, color=p.text)
             .encode(
                 x=alt.X("x:Q", scale=x, axis=None),
                 y=alt.Y("y:Q", scale=y, axis=None),
@@ -360,10 +544,14 @@ def fleet_hover_chart(image: Image.Image, points: pl.DataFrame, height: int = MA
     )
 
 
-def highlight_events(events: pl.DataFrame, limit: int = 160) -> list[tuple[int, str]]:
+def highlight_events(
+    events: pl.DataFrame, limit: int = 160, theme: ThemeArg = "dark"
+) -> list[tuple[int, str]]:
     """Rings for the day's events worth seeing on the map (no watch notices)."""
     if events.is_empty():
         return []
+    p = get_palette(theme)
+    styles = event_style(p)
     shown = (
         events.filter(pl.col("kind") != "warn")
         .with_columns(pl.col("kind").replace_strict(FEED_PRIORITY, default=99).alias("_p"))
@@ -371,16 +559,16 @@ def highlight_events(events: pl.DataFrame, limit: int = 160) -> list[tuple[int, 
     )  # most important drawn last, on top
     shown = shown.tail(limit)
     return [
-        (int(i), EVENT_STYLE.get(k, ("", "", TEXT))[2])
+        (int(i), styles.get(k, ("", "", p.text))[2])
         for i, k in shown.select("drive_idx", "kind").iter_rows()
     ]
 
 
-def legend_html() -> str:
+def legend_html(theme: ThemeArg = "dark") -> str:
     chips = "".join(
         f'<span class="chip"><span class="dot" style="background:{c}"></span>'
         f"{html.escape(n)}</span>"
-        for n, c in LEGEND
+        for n, c in legend(theme)
     )
     return f'<div class="legend">{chips}</div>'
 
@@ -522,11 +710,15 @@ def _model(row: dict[str, Any]) -> str:
     return f"{model} {cap / 1000:.0f} TB" if cap else model
 
 
-def feed_items(events: pl.DataFrame, limit: int = 40) -> tuple[list[dict[str, str]], int]:
+def feed_items(
+    events: pl.DataFrame, limit: int = 40, theme: ThemeArg = "dark"
+) -> tuple[list[dict[str, str]], int]:
     """Cards for the decision feed, most important first, and the number of watch
     notices folded into one line."""
     if events.is_empty():
         return [], 0
+    p = get_palette(theme)
+    styles = event_style(p)
     warns = int((events["kind"] == "warn").sum())
     rows = (
         events.filter(pl.col("kind") != "warn")
@@ -537,7 +729,7 @@ def feed_items(events: pl.DataFrame, limit: int = 40) -> tuple[list[dict[str, st
     )
     items = []
     for row in rows:
-        icon, headline, color = EVENT_STYLE.get(row["kind"], ("•", row["kind"], TEXT))
+        icon, headline, color = styles.get(row["kind"], ("•", row["kind"], p.text))
         bits = [_model(row), _where(row)]
         if row.get("p_fail") is not None:
             bits.append(f"risk {row['p_fail']:.3f}")
@@ -557,11 +749,12 @@ def feed_items(events: pl.DataFrame, limit: int = 40) -> tuple[list[dict[str, st
     return items, warns
 
 
-def feed_html(items: list[dict[str, str]], warns: int) -> str:
+def feed_html(items: list[dict[str, str]], warns: int, theme: ThemeArg = "dark") -> str:
+    p = get_palette(theme)
     cards = []
     if warns:
         cards.append(
-            f'<div class="card" style="border-left-color:{WATCH}"><div class="hd">'
+            f'<div class="card" style="border-left-color:{p.watch}"><div class="hd">'
             f"<span>👁️ <b>{warns:,} drives put on watch</b></span></div>"
             '<div class="meta">Risk is up but below the action line: watched, not touched.'
             "</div></div>"
@@ -600,13 +793,14 @@ def toast_lines(events: pl.DataFrame) -> list[tuple[str, str]]:
 # --- charts --------------------------------------------------------------------------------
 
 
-def _x(dates: list[dt.date]) -> alt.X:
+def _x(dates: list[dt.date], theme: ThemeArg = "dark") -> alt.X:
+    p = get_palette(theme)
     return alt.X(
         "date:T",
         title=None,
         scale=alt.Scale(domain=[dates[0].isoformat(), dates[-1].isoformat()]),
         axis=alt.Axis(
-            format="%b %d", grid=False, labelColor=TEXT_2, tickColor=GRID, domainColor=GRID
+            format="%b %d", grid=False, labelColor=p.text_2, tickColor=p.grid, domainColor=p.grid
         ),
     )
 
@@ -617,8 +811,10 @@ def cost_chart(
     upto: dt.date,
     height: int = 260,
     legend: bool = True,
+    theme: ThemeArg = "dark",
 ) -> alt.LayerChart:
     """Cumulative cost with and without the agent; the gap between them is the savings."""
+    p = get_palette(theme)
     t = (
         timeline.filter(pl.col("date") <= upto)
         .with_columns(pl.col("date").cast(pl.String))
@@ -638,9 +834,9 @@ def cost_chart(
     color = alt.Color(
         "series:N",
         scale=alt.Scale(
-            domain=["Replace on failure", "With the agent"], range=[REACTIVE, PROTECTED]
+            domain=["Replace on failure", "With the agent"], range=[p.reactive, p.protected]
         ),
-        legend=alt.Legend(orient="top", title=None, labelColor=TEXT, symbolType="stroke")
+        legend=alt.Legend(orient="top", title=None, labelColor=p.text, symbolType="stroke")
         if legend
         else None,
     )
@@ -649,9 +845,9 @@ def cost_chart(
         title=None,
         axis=alt.Axis(
             format="$,.2s",
-            labelColor=TEXT_2,
-            gridColor=GRID,
-            gridOpacity=0.5,
+            labelColor=p.text_2,
+            gridColor=p.grid,
+            gridOpacity=p.grid_opacity,
             domain=False,
             ticks=False,
             tickCount=5,
@@ -659,9 +855,9 @@ def cost_chart(
     )
     band = (
         alt.Chart(t)
-        .mark_area(opacity=0.18, color=GOOD)
+        .mark_area(opacity=0.18, color=p.good)
         .encode(
-            x=_x(dates),
+            x=_x(dates, p),
             y=alt.Y("agent:Q"),
             y2=alt.Y2("reactive:Q"),
             tooltip=[
@@ -674,7 +870,7 @@ def cost_chart(
         alt.Chart(long)
         .mark_line(strokeWidth=2.5)
         .encode(
-            x=_x(dates),
+            x=_x(dates, p),
             y=y,
             color=color,
             tooltip=[
@@ -687,8 +883,8 @@ def cost_chart(
     end = (
         alt.Chart(long)
         .transform_filter(alt.datum.date == upto.isoformat())
-        .mark_point(size=80, filled=True, stroke=SURFACE, strokeWidth=2)
-        .encode(x=_x(dates), y="cost:Q", color=color)
+        .mark_point(size=80, filled=True, stroke=p.surface, strokeWidth=2)
+        .encode(x=_x(dates, p), y="cost:Q", color=color)
     )
     return (
         (band + lines + end)
@@ -707,8 +903,10 @@ def outcomes_chart(
     upto: dt.date,
     height: int = 260,
     legend: bool = True,
+    theme: ThemeArg = "dark",
 ) -> alt.Chart:
     """Failures per day, stacked by what the agent had done before each one."""
+    p = get_palette(theme)
     names = {
         "prevented": "Prevented",
         "warned_failure": "Failed after a warning",
@@ -732,17 +930,17 @@ def outcomes_chart(
     )
     return (
         alt.Chart(daily)
-        .mark_bar(cornerRadiusTopLeft=2, cornerRadiusTopRight=2, stroke=SURFACE, strokeWidth=1)
+        .mark_bar(cornerRadiusTopLeft=2, cornerRadiusTopRight=2, stroke=p.surface, strokeWidth=1)
         .encode(
-            x=_x(dates),
+            x=_x(dates, p),
             y=alt.Y(
                 "len:Q",
                 stack="zero",
                 title=None,
                 axis=alt.Axis(
-                    labelColor=TEXT_2,
-                    gridColor=GRID,
-                    gridOpacity=0.5,
+                    labelColor=p.text_2,
+                    gridColor=p.grid,
+                    gridOpacity=p.grid_opacity,
                     domain=False,
                     ticks=False,
                     tickCount=4,
@@ -750,8 +948,8 @@ def outcomes_chart(
             ),
             color=alt.Color(
                 "outcome:N",
-                scale=alt.Scale(domain=OUTCOME_ORDER, range=[GOOD, SERIOUS, LATE, CRITICAL]),
-                legend=alt.Legend(orient="top", title=None, labelColor=TEXT) if legend else None,
+                scale=alt.Scale(domain=OUTCOME_ORDER, range=[p.good, p.serious, p.late, p.critical]),
+                legend=alt.Legend(orient="top", title=None, labelColor=p.text) if legend else None,
             ),
             order=alt.Order("order:Q"),
             tooltip=[
@@ -766,14 +964,20 @@ def outcomes_chart(
     )
 
 
+def failure_mix_spec(theme: ThemeArg = "dark") -> tuple[tuple[str, str, str], ...]:
+    """The failure mix, outer ring, clockwise from 12 o'clock: (kind, label, colour)."""
+    p = get_palette(theme)
+    return (
+        ("surprise", "No warning", p.critical),
+        ("prevented", "Prevented", p.good),
+        ("late_failure", "After a false alarm", p.late),
+        ("warned_failure", "Watched only", p.serious),
+    )
+
+
 #: The failure mix, outer ring, clockwise from 12 o'clock: (kind, label, colour). The inner
 #: ring splits the same failures into "no warning" (the surprises) and "flagged" (the rest).
-FAILURE_MIX = (
-    ("surprise", "No warning", CRITICAL),
-    ("prevented", "Prevented", GOOD),
-    ("late_failure", "After a false alarm", LATE),
-    ("warned_failure", "Watched only", SERIOUS),
-)
+FAILURE_MIX = failure_mix_spec(DARK)
 
 
 def failure_mix(events: pl.DataFrame, upto: dt.date) -> dict[str, int]:
@@ -787,21 +991,24 @@ def failure_mix(events: pl.DataFrame, upto: dt.date) -> dict[str, int]:
     return {k: int(counts.get(k, 0)) for k, _, _ in FAILURE_MIX}
 
 
-def failure_mix_chart(mix: dict[str, int], height: int = 150) -> alt.LayerChart:
+def failure_mix_chart(
+    mix: dict[str, int], height: int = 150, theme: ThemeArg = "dark"
+) -> alt.LayerChart:
     """A nested donut: inner ring no warning / flagged, outer ring what happened to the
     flagged ones; the total in the middle."""
+    p = get_palette(theme)
     total = sum(mix.values())
     outer = [
         {"label": label, "n": mix[k], "order": i, "color": color}
-        for i, (k, label, color) in enumerate(FAILURE_MIX)
+        for i, (k, label, color) in enumerate(failure_mix_spec(p))
     ]
     inner = [
-        {"label": "No warning", "n": mix["surprise"], "order": 0, "color": CRITICAL},
+        {"label": "No warning", "n": mix["surprise"], "order": 0, "color": p.critical},
         {
             "label": "Flagged before failing",
             "n": total - mix["surprise"],
             "order": 1,
-            "color": PROTECTED,
+            "color": p.protected,
         },
     ]
     r = height / 2
@@ -809,7 +1016,7 @@ def failure_mix_chart(mix: dict[str, int], height: int = 150) -> alt.LayerChart:
     def ring(rows: list[dict[str, Any]], r0: float, r1: float) -> alt.Chart:
         return (
             alt.Chart(pl.DataFrame(rows).to_pandas())
-            .mark_arc(innerRadius=r0, outerRadius=r1, stroke=SURFACE, strokeWidth=1.5)
+            .mark_arc(innerRadius=r0, outerRadius=r1, stroke=p.surface, strokeWidth=1.5)
             .encode(
                 theta=alt.Theta("n:Q", stack=True),
                 order=alt.Order("order:Q"),
@@ -823,7 +1030,7 @@ def failure_mix_chart(mix: dict[str, int], height: int = 150) -> alt.LayerChart:
 
     centre = (
         alt.Chart(pl.DataFrame({"t": [f"{total:,}"]}).to_pandas())
-        .mark_text(fontSize=15, fontWeight="bold", color=TEXT)
+        .mark_text(fontSize=15, fontWeight="bold", color=p.text)
         .encode(text="t:N")
     )
     return (
@@ -834,8 +1041,9 @@ def failure_mix_chart(mix: dict[str, int], height: int = 150) -> alt.LayerChart:
     )
 
 
-def failure_mix_html(mix: dict[str, int]) -> str:
+def failure_mix_html(mix: dict[str, int], theme: ThemeArg = "dark") -> str:
     """The donut's legend with the counts: no warning, then the flagged ones and their split."""
+    p = get_palette(theme)
     total = sum(mix.values()) or 1
     flagged = total - mix["surprise"] if sum(mix.values()) else 0
 
@@ -849,11 +1057,11 @@ def failure_mix_html(mix: dict[str, int]) -> str:
 
     return (
         '<div class="mix">'
-        + line(CRITICAL, "No warning", mix["surprise"])
-        + line(PROTECTED, "Flagged", flagged)
-        + line(GOOD, "Prevented", mix["prevented"], True)
-        + line(LATE, "After a false alarm", mix["late_failure"], True)
-        + line(SERIOUS, "Watched only", mix["warned_failure"], True)
+        + line(p.critical, "No warning", mix["surprise"])
+        + line(p.protected, "Flagged", flagged)
+        + line(p.good, "Prevented", mix["prevented"], True)
+        + line(p.late, "After a false alarm", mix["late_failure"], True)
+        + line(p.serious, "Watched only", mix["warned_failure"], True)
         + "</div>"
     )
 
@@ -863,8 +1071,10 @@ def spotlight_chart(
     thresholds: dict[str, float],
     marks: list[dict[str, Any]],
     dates: list[dt.date],
+    theme: ThemeArg = "dark",
 ) -> alt.LayerChart:
     """One drive's daily risk score with the tier lines and its events marked."""
+    p = get_palette(theme)
     s = series.with_columns(pl.col("date").cast(pl.String)).to_pandas()
     lowest = series["p_fail"].min() if series.height else None
     lo = min(0.8, float(lowest)) if isinstance(lowest, int | float) else 0.8
@@ -872,15 +1082,20 @@ def spotlight_chart(
         "p_fail:Q",
         title="risk score",
         scale=alt.Scale(domain=[lo, 1.0]),
-        axis=alt.Axis(labelColor=TEXT_2, gridColor=GRID, gridOpacity=0.4, titleColor=TEXT_2),
+        axis=alt.Axis(
+            labelColor=p.text_2,
+            gridColor=p.grid,
+            gridOpacity=p.grid_opacity,
+            titleColor=p.text_2,
+        ),
     )
     line = (
         alt.Chart(s)
         .mark_line(
-            strokeWidth=2.5, color=PROTECTED, point=alt.OverlayMarkDef(size=30, color=PROTECTED)
+            strokeWidth=2.5, color=p.protected, point=alt.OverlayMarkDef(size=30, color=p.protected)
         )
         .encode(
-            x=_x(dates),
+            x=_x(dates, p),
             y=y,
             tooltip=[alt.Tooltip("date:T", format="%b %d"), alt.Tooltip("p_fail:Q", format=".4f")],
         )
@@ -890,10 +1105,10 @@ def spotlight_chart(
         .filter(pl.col("p") >= lo)
         .to_pandas()
     )
-    rules = alt.Chart(tiers).mark_rule(strokeDash=[4, 4], color=TEXT_2, opacity=0.6).encode(y="p:Q")
+    rules = alt.Chart(tiers).mark_rule(strokeDash=[4, 4], color=p.text_2, opacity=0.6).encode(y="p:Q")
     rule_text = (
         alt.Chart(tiers)
-        .mark_text(align="left", dx=4, dy=-6, color=TEXT_2, fontSize=11)
+        .mark_text(align="left", dx=4, dy=-6, color=p.text_2, fontSize=11)
         .encode(x=alt.value(0), y="p:Q", text="tier:N")
     )
     layers = [rules, rule_text, line]
@@ -903,13 +1118,13 @@ def spotlight_chart(
             alt.Chart(m)
             .mark_rule(strokeWidth=2)
             .encode(
-                x=_x(dates),
+                x=_x(dates, p),
                 color=alt.Color(
                     "label:N",
                     scale=alt.Scale(
                         domain=[x["label"] for x in marks], range=[x["color"] for x in marks]
                     ),
-                    legend=alt.Legend(orient="top", title=None, labelColor=TEXT),
+                    legend=alt.Legend(orient="top", title=None, labelColor=p.text),
                 ),
                 tooltip=[alt.Tooltip("date:T", format="%b %d"), "label:N"],
             )
@@ -924,68 +1139,629 @@ def spotlight_chart(
 
 # --- page chrome ---------------------------------------------------------------------------
 
-CSS = f"""
+
+def css_for(theme: ThemeArg = "dark") -> str:
+    """Page chrome CSS for the active theme, including native Streamlit overrides."""
+    p = get_palette(theme)
+    is_light = p.name == "light"
+    color_scheme = "light" if is_light else "dark"
+
+    # Light mode needs explicit overrides for Streamlit's React/Emotion widgets because
+    # `.streamlit/config.toml` sets `base = "dark"` by default.
+    # Selectors match Streamlit 1.64+ (React Aria / Floating UI) and keep fallback rules
+    # for common structural elements.
+    streamlit_overrides = ""
+    if is_light:
+        streamlit_overrides = f"""
+  :root, html, body, .stApp, [data-testid="stApp"] {{
+    color-scheme: light !important;
+    background-color: {p.surface} !important;
+    color: {p.text} !important;
+    --background-color: {p.surface};
+    --secondary-background-color: {p.secondary_bg};
+    --text-color: {p.text};
+    --primary-color: {p.protected};
+    --gdg-bg-cell: {p.panel};
+    --gdg-bg-cell-medium: {p.secondary_bg};
+    --gdg-bg-header: {p.secondary_bg};
+    --gdg-bg-header-hovered: {p.panel_hover};
+    --gdg-bg-header-has-focus: {p.panel_hover};
+    --gdg-bg-group-header: {p.secondary_bg};
+    --gdg-bg-group-header-hovered: {p.panel_hover};
+    --gdg-bg-bubble: {p.secondary_bg};
+    --gdg-bg-bubble-selected: {p.panel_hover};
+    --gdg-border-color: {p.grid};
+    --gdg-horizontal-border-color: {p.grid};
+    --gdg-header-bottom-border-color: {p.grid};
+    --gdg-text-dark: {p.text};
+    --gdg-text-medium: {p.text_2};
+    --gdg-text-light: {p.text_2};
+    --gdg-text-header: {p.text};
+    --gdg-text-header-selected: {p.protected};
+    --gdg-text-group-header: {p.text};
+    --gdg-accent-color: {p.protected};
+    --gdg-accent-light: rgba(9, 105, 218, 0.12);
+    --gdg-link-color: {p.protected};
+  }}
+  [data-testid="stAppViewContainer"],
+  [data-testid="stAppViewContainer"] > .main,
+  [data-testid="stMain"],
+  [data-testid="stMainBlockContainer"],
+  [data-testid="stBottom"],
+  [data-testid="stBottomBlockContainer"] {{
+    background-color: {p.surface} !important;
+    color: {p.text} !important;
+  }}
+  /* top header & st.navigation bar */
+  [data-testid="stHeader"] {{
+    background-color: {p.topbar_bg} !important;
+    border-bottom: 1px solid {p.grid} !important;
+    backdrop-filter: blur(8px);
+  }}
+  [data-testid="stHeaderActionElements"],
+  [data-testid="stTopNavSection"] {{
+    color: {p.text} !important;
+    background-color: transparent !important;
+  }}
+  [data-testid="stHeader"] a,
+  [data-testid="stHeader"] button,
+  [data-testid="stHeader"] [data-testid="stBaseButton-header"],
+  [data-testid="stHeader"] [data-testid="stBaseButton-headerNoPadding"] {{
+    color: {p.text_2} !important;
+    background-color: transparent !important;
+  }}
+  [data-testid="stHeader"] a:hover,
+  [data-testid="stHeader"] button:hover,
+  [data-testid="stTopNavSection"]:hover {{
+    color: {p.text} !important;
+    background-color: {p.panel_hover} !important;
+    border-radius: 6px;
+  }}
+  [data-testid="stHeader"] a[aria-current="page"],
+  [data-testid="stHeader"] a[aria-current="page"] span,
+  [data-testid="stHeader"] a[aria-current="page"] p {{
+    color: {p.text} !important;
+    font-weight: 600 !important;
+  }}
+  [data-testid="stHeader"] a span,
+  [data-testid="stHeader"] a p,
+  [data-testid="stHeader"] a svg,
+  [data-testid="stHeader"] button svg,
+  [data-testid="stExpandSidebarButton"] svg,
+  [data-testid="stSidebarCollapseButton"] svg {{
+    color: inherit !important;
+    fill: currentColor !important;
+  }}
+  [data-testid="stTopNavPopover"],
+  [data-testid="stTopNavPopoverBody"] {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 8px 24px {p.shadow} !important;
+  }}
+  [data-testid="stTopNavPopover"] a,
+  [data-testid="stTopNavPopover"] button,
+  [data-testid="stTopNavPopover"] span {{
+    color: {p.text} !important;
+  }}
+  [data-testid="stTopNavPopover"] a:hover {{
+    background-color: {p.panel_hover} !important;
+  }}
+  [data-testid="stExpandSidebarButton"],
+  [data-testid="stSidebarCollapseButton"] button {{
+    color: {p.text} !important;
+    background-color: transparent !important;
+  }}
+  [data-testid="stExpandSidebarButton"]:hover,
+  [data-testid="stSidebarCollapseButton"] button:hover {{
+    background-color: {p.panel_hover} !important;
+  }}
+  /* sidebar */
+  [data-testid="stSidebar"],
+  [data-testid="stSidebarContent"],
+  [data-testid="stSidebarUserContent"],
+  [data-testid="stSidebarHeader"] {{
+    background-color: {p.secondary_bg} !important;
+    color: {p.text} !important;
+  }}
+  [data-testid="stSidebar"] {{
+    border-right: 1px solid {p.grid} !important;
+  }}
+  [data-testid="stSidebarResizeHandle"] {{
+    background-color: {p.grid} !important;
+  }}
+  [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] *,
+  [data-testid="stSidebar"] [data-testid="stWidgetLabel"] * {{
+    color: {p.text} !important;
+  }}
+  [data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+  [data-testid="stSidebar"] [data-testid="stCaptionContainer"] * {{
+    color: {p.text_2} !important;
+  }}
+  /* typography, markdown, captions, inline code */
+  [data-testid="stMarkdownContainer"],
+  [data-testid="stMarkdownContainer"] p,
+  [data-testid="stMarkdownContainer"] li,
+  [data-testid="stMarkdownContainer"] h1,
+  [data-testid="stMarkdownContainer"] h2,
+  [data-testid="stMarkdownContainer"] h3,
+  [data-testid="stMarkdownContainer"] h4,
+  [data-testid="stMarkdownContainer"] h5,
+  [data-testid="stMarkdownContainer"] h6,
+  [data-testid="stMarkdownContainer"] strong,
+  [data-testid="stMarkdownContainer"] em,
+  [data-testid="stWidgetLabel"],
+  [data-testid="stWidgetLabel"] p,
+  [data-testid="stWidgetLabel"] span {{
+    color: {p.text};
+  }}
+  [data-testid="stMarkdownContainer"] a {{
+    color: {p.protected} !important;
+  }}
+  [data-testid="stMarkdownContainer"] code,
+  [data-testid="stCode"],
+  [data-testid="stCode"] pre,
+  p > code, li > code, h4 > code {{
+    background-color: {p.secondary_bg} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid};
+  }}
+  .card code {{
+    background: transparent !important;
+    border: none !important;
+    color: {p.text_2} !important;
+  }}
+  [data-testid="stCaptionContainer"],
+  [data-testid="stCaptionContainer"] p,
+  [data-testid="stCaptionContainer"] * {{
+    color: {p.text_2} !important;
+  }}
+  [data-testid="stCaptionContainer"] code {{
+    background-color: {p.secondary_bg} !important;
+    color: {p.text} !important;
+  }}
+  hr {{
+    border-color: {p.grid} !important;
+  }}
+  /* buttons (primary, secondary, tertiary) */
+  [data-testid="stBaseButton-secondary"],
+  [data-testid="stButton"] button:not([data-testid="stBaseButton-primary"]):not([data-testid="stBaseButton-tertiary"]) {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 1px 2px rgba(31, 35, 40, 0.05);
+  }}
+  [data-testid="stBaseButton-secondary"]:hover:not(:disabled),
+  [data-testid="stButton"] button:not([data-testid="stBaseButton-primary"]):not([data-testid="stBaseButton-tertiary"]):hover:not(:disabled) {{
+    background-color: {p.panel_hover} !important;
+    border-color: #afb8c1 !important;
+    color: {p.text} !important;
+  }}
+  [data-testid="stBaseButton-secondary"]:disabled,
+  [data-testid="stButton"] button:disabled {{
+    background-color: {p.secondary_bg} !important;
+    color: #8c959f !important;
+    border-color: {p.grid} !important;
+    opacity: 0.75 !important;
+  }}
+  [data-testid="stBaseButton-secondary"] *,
+  [data-testid="stBaseButton-tertiary"] * {{
+    color: inherit !important;
+    fill: currentColor !important;
+  }}
+  [data-testid="stBaseButton-tertiary"] {{
+    color: {p.text} !important;
+    background-color: transparent !important;
+  }}
+  [data-testid="stBaseButton-tertiary"]:hover:not(:disabled) {{
+    background-color: {p.panel_hover} !important;
+    color: {p.text} !important;
+  }}
+  [data-testid="stBaseButton-primary"] {{
+    background-color: {p.protected} !important;
+    color: #ffffff !important;
+    border: 1px solid {p.protected} !important;
+    box-shadow: 0 1px 2px rgba(9, 105, 218, 0.2);
+  }}
+  [data-testid="stBaseButton-primary"]:hover:not(:disabled) {{
+    background-color: #0550ae !important;
+    border-color: #0550ae !important;
+    color: #ffffff !important;
+  }}
+  [data-testid="stBaseButton-primary"]:disabled {{
+    background-color: #8ab8ec !important;
+    border-color: #8ab8ec !important;
+    color: #ffffff !important;
+  }}
+  [data-testid="stBaseButton-primary"] * {{
+    color: #ffffff !important;
+    fill: #ffffff !important;
+  }}
+  /* segmented control & pills (stButtonGroup) */
+  [data-testid="stButtonGroup"] [data-testid="stBaseButton-segmented_control"],
+  [data-testid="stButtonGroup"] [data-testid="stBaseButton-pills"],
+  [data-testid="stButtonGroup"] button {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid} !important;
+  }}
+  [data-testid="stButtonGroup"] [data-testid="stBaseButton-segmented_control"]:hover,
+  [data-testid="stButtonGroup"] [data-testid="stBaseButton-pills"]:hover,
+  [data-testid="stButtonGroup"] button:hover {{
+    background-color: {p.panel_hover} !important;
+    color: {p.text} !important;
+  }}
+  [data-testid="stButtonGroup"] [data-testid="stBaseButton-segmented_controlActive"],
+  [data-testid="stButtonGroup"] [data-testid="stBaseButton-pillsActive"],
+  [data-testid="stButtonGroup"] button[data-selected="true"] {{
+    background-color: {p.protected} !important;
+    border-color: {p.protected} !important;
+    color: #ffffff !important;
+  }}
+  [data-testid="stButtonGroup"] [data-testid="stBaseButton-segmented_controlActive"] *,
+  [data-testid="stButtonGroup"] [data-testid="stBaseButton-pillsActive"] *,
+  [data-testid="stButtonGroup"] button[data-selected="true"] * {{
+    color: #ffffff !important;
+  }}
+  /* sliders (select_slider & slider) */
+  [data-testid="stSlider"] [data-testid="stSliderThumbValue"],
+  [data-testid="stSlider"] [data-testid="stSliderThumbValue"] * {{
+    color: {p.protected} !important;
+  }}
+  [data-testid="stSlider"] [data-testid="stSliderTickBar"],
+  [data-testid="stSlider"] [data-testid="stSliderTickBar"] * {{
+    color: {p.text_2} !important;
+  }}
+  [data-testid="stSlider"] [role="slider"] {{
+    background-color: {p.protected} !important;
+    border: 2px solid {p.panel} !important;
+    box-shadow: 0 1px 4px {p.shadow} !important;
+  }}
+  /* selectbox & dropdown (React Aria + Floating UI) */
+  [data-testid="stSelectbox"] input,
+  [data-testid="stSelectbox"] [data-focus-within],
+  [data-testid="stSelectbox"] [role="group"],
+  [data-testid="stSelectbox"] > div > div {{
+    background-color: {p.input_bg} !important;
+    color: {p.text} !important;
+    border-color: {p.grid} !important;
+  }}
+  [data-testid="stSelectbox"] input {{
+    background-color: transparent !important;
+    color: {p.text} !important;
+  }}
+  [data-testid="stSelectbox"] button,
+  [data-testid="stSelectbox"] svg {{
+    color: {p.text_2} !important;
+    fill: {p.text_2} !important;
+    background-color: transparent !important;
+  }}
+  [data-testid="stSelectboxVirtualDropdown"],
+  [data-testid="stSelectboxVirtualDropdown"] [role="listbox"] {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 8px 24px {p.shadow} !important;
+  }}
+  [data-testid="stSelectboxVirtualDropdown"] [role="option"] {{
+    background-color: transparent !important;
+    color: {p.text} !important;
+  }}
+  [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-focused="true"],
+  [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-hovered="true"],
+  [data-testid="stSelectboxVirtualDropdown"] [role="option"][aria-selected="true"],
+  [data-testid="stSelectboxVirtualDropdown"] [role="option"]:hover {{
+    background-color: {p.panel_hover} !important;
+    color: {p.text} !important;
+  }}
+  /* number input */
+  [data-testid="stNumberInputContainer"] {{
+    background-color: {p.input_bg} !important;
+    border: 1px solid {p.grid} !important;
+  }}
+  [data-testid="stNumberInputField"],
+  [data-testid="stNumberInput"] input {{
+    background-color: transparent !important;
+    color: {p.text} !important;
+  }}
+  [data-testid="stNumberInputStepDown"],
+  [data-testid="stNumberInputStepUp"],
+  [data-testid="stNumberInputClearButton"] {{
+    background-color: transparent !important;
+    color: {p.text_2} !important;
+  }}
+  [data-testid="stNumberInputStepDown"]:hover,
+  [data-testid="stNumberInputStepUp"]:hover,
+  [data-testid="stNumberInputClearButton"]:hover {{
+    background-color: {p.panel_hover} !important;
+    color: {p.text} !important;
+  }}
+  [data-testid="stNumberInput"] svg {{
+    fill: currentColor !important;
+    color: inherit !important;
+  }}
+  /* toggles & checkboxes (both use data-testid="stCheckbox" in Streamlit 1.64) */
+  [data-testid="stCheckbox"] {{
+    color: {p.text} !important;
+  }}
+  [data-testid="stCheckbox"] p,
+  [data-testid="stCheckbox"] span {{
+    color: {p.text} !important;
+  }}
+  /* expanders & st.status */
+  [data-testid="stExpander"],
+  [data-testid="stExpander"] details,
+  [data-testid="stExpanderDetails"] {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border-color: {p.grid} !important;
+  }}
+  [data-testid="stExpander"] details {{
+    border: 1px solid {p.grid} !important;
+    border-radius: 10px !important;
+  }}
+  [data-testid="stExpander"] summary {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border-radius: 10px !important;
+  }}
+  [data-testid="stExpander"] summary:hover {{
+    background-color: {p.panel_hover} !important;
+  }}
+  [data-testid="stExpander"] summary p,
+  [data-testid="stExpander"] summary span,
+  [data-testid="stExpander"] summary svg {{
+    color: {p.text} !important;
+    fill: {p.text} !important;
+  }}
+  /* metrics */
+  [data-testid="stMetric"] {{
+    background-color: {p.panel} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 1px 2px rgba(31, 35, 40, 0.04);
+  }}
+  [data-testid="stMetricValue"],
+  [data-testid="stMetricValue"] > div {{
+    color: {p.text} !important;
+  }}
+  [data-testid="stMetricLabel"],
+  [data-testid="stMetricLabel"] p {{
+    color: {p.text_2} !important;
+  }}
+  [data-testid="stTooltipIcon"] svg {{
+    stroke: {p.text_2} !important;
+    color: {p.text_2} !important;
+  }}
+  /* alerts (st.info, st.success, st.warning, st.error) */
+  [data-testid="stAlert"] {{
+    border-radius: 8px !important;
+  }}
+  [data-testid="stAlertContainer"] {{
+    border-radius: 8px !important;
+  }}
+  [data-testid="stAlertContentInfo"] {{
+    background-color: {p.alert_info_bg} !important;
+    color: {p.alert_info_text} !important;
+    border: 1px solid {p.alert_info_border} !important;
+  }}
+  [data-testid="stAlertContentSuccess"] {{
+    background-color: {p.alert_ok_bg} !important;
+    color: {p.alert_ok_text} !important;
+    border: 1px solid {p.alert_ok_border} !important;
+  }}
+  [data-testid="stAlertContentError"] {{
+    background-color: {p.alert_err_bg} !important;
+    color: {p.alert_err_text} !important;
+    border: 1px solid {p.alert_err_border} !important;
+  }}
+  [data-testid="stAlertContentWarning"] {{
+    background-color: {p.alert_warn_bg} !important;
+    color: {p.alert_warn_text} !important;
+    border: 1px solid {p.alert_warn_border} !important;
+  }}
+  [data-testid="stAlertContentInfo"] *,
+  [data-testid="stAlertContentSuccess"] *,
+  [data-testid="stAlertContentError"] *,
+  [data-testid="stAlertContentWarning"] * {{
+    color: inherit !important;
+    fill: currentColor !important;
+  }}
+  /* dialogs (stDialog is the React Aria overlay backdrop) */
+  [data-testid="stDialog"] {{
+    background-color: rgba(31, 35, 40, 0.35) !important;
+  }}
+  [data-testid="stDialog"] [role="dialog"] {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 12px 36px {p.shadow} !important;
+  }}
+  [data-testid="stDialog"] [role="dialog"] h1,
+  [data-testid="stDialog"] [role="dialog"] h2,
+  [data-testid="stDialog"] [role="dialog"] h3,
+  [data-testid="stDialog"] [role="dialog"] h4,
+  [data-testid="stDialog"] [role="dialog"] p,
+  [data-testid="stDialog"] [role="dialog"] li,
+  [data-testid="stDialog"] [role="dialog"] strong,
+  [data-testid="stDialog"] [role="dialog"] span {{
+    color: {p.text};
+  }}
+  [data-testid="stDialog"] button[aria-label="Close"] {{
+    color: {p.text_2} !important;
+    background-color: transparent !important;
+  }}
+  [data-testid="stDialog"] button[aria-label="Close"]:hover {{
+    background-color: {p.panel_hover} !important;
+    color: {p.text} !important;
+  }}
+  /* toasts */
+  [data-testid="stToast"] {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 6px 20px {p.shadow} !important;
+  }}
+  [data-testid="stToastText"],
+  [data-testid="stToast"] * {{
+    color: {p.text} !important;
+  }}
+  /* tooltips (Streamlit + dataframe + Vega-Lite) */
+  [data-testid="stTooltipContent"],
+  [data-testid="stTooltipErrorContent"],
+  [data-testid="stDataFrameTooltipContent"],
+  #vg-tooltip-element,
+  #vg-tooltip-element.vg-tooltip {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 6px 20px {p.shadow} !important;
+  }}
+  [data-testid="stTooltipContent"] *,
+  [data-testid="stTooltipErrorContent"] *,
+  [data-testid="stDataFrameTooltipContent"] *,
+  #vg-tooltip-element table td,
+  #vg-tooltip-element table td.key,
+  #vg-tooltip-element table td.value {{
+    color: {p.text} !important;
+  }}
+  #vg-tooltip-element table td.key {{
+    color: {p.text_2} !important;
+  }}
+  /* element toolbars (dataframe & chart hover icons) */
+  [data-testid="stElementToolbar"],
+  [data-testid="stElementToolbar"] > div {{
+    background-color: {p.panel} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 2px 8px {p.shadow} !important;
+  }}
+  [data-testid="stElementToolbarButton"],
+  [data-testid="stElementToolbar"] button,
+  [data-testid="stElementToolbar"] svg {{
+    color: {p.text_2} !important;
+    fill: {p.text_2} !important;
+  }}
+  /* dataframe menus */
+  [data-testid="stDataFrameColumnMenu"],
+  [data-testid="stDataFrameColumnVisibilityMenu"],
+  [data-testid="stDataFrameButtonActionMenu"],
+  [data-testid="stDataFrameColumnFormattingMenu"] {{
+    background-color: {p.panel} !important;
+    color: {p.text} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 8px 24px {p.shadow} !important;
+  }}
+  /* Vega-Lite chart container action menu */
+  .vega-embed summary {{
+    color: {p.text_2} !important;
+  }}
+  .vega-embed .vega-actions {{
+    background-color: {p.panel} !important;
+    border: 1px solid {p.grid} !important;
+    box-shadow: 0 4px 14px {p.shadow} !important;
+  }}
+  .vega-embed .vega-actions a {{
+    color: {p.text} !important;
+  }}
+  .vega-embed .vega-actions a:hover {{
+    background-color: {p.panel_hover} !important;
+  }}
+  /* st.dataframe renders on a dark canvas under base="dark"; invert it cleanly for light mode */
+  [data-testid="stDataFrame"] [data-testid="stDataFrameResizable"] {{
+    background-color: {p.panel} !important;
+    border: 1px solid {p.grid} !important;
+    border-radius: 8px !important;
+    overflow: hidden;
+  }}
+  [data-testid="stDataFrame"] canvas {{
+    filter: invert(0.93) hue-rotate(180deg);
+  }}
+  /* subtle rounded corners on report figures in under_the_hood */
+  [data-testid="stImage"] img {{
+    border-radius: 6px;
+  }}
+  .st-key-fleetmap [data-testid="stImage"] img {{
+    border-radius: 0;
+  }}
+  /* subtle custom scrollbars */
+  ::-webkit-scrollbar {{
+    width: 8px;
+    height: 8px;
+  }}
+  ::-webkit-scrollbar-track {{
+    background: {p.surface};
+  }}
+  ::-webkit-scrollbar-thumb {{
+    background: #c1c8d0;
+    border-radius: 4px;
+  }}
+  ::-webkit-scrollbar-thumb:hover {{
+    background: #9aa4af;
+  }}
+"""
+
+    return f"""
 <style>
-  #MainMenu, footer, [data-testid="stToolbar"] {{ visibility: hidden; }}
   /* compact: the whole replay fits one screen (top padding clears the page navigation) */
+  :root {{ color-scheme: {color_scheme}; }}
+  #MainMenu, footer, [data-testid="stToolbar"] {{ visibility: hidden; }}
   .block-container {{ padding-top: 3.1rem; padding-bottom: 1rem; max-width: 1880px; }}
   [data-testid="stVerticalBlock"] {{ gap: .45rem; }}
   [data-testid="stHorizontalBlock"] {{ gap: .8rem; }}
-  .hero-title {{ font-size: 1.3rem; font-weight: 700; color: {TEXT}; margin: 0;
+  .hero-title {{ font-size: 1.3rem; font-weight: 700; color: {p.text}; margin: 0;
                  line-height: 1.15; white-space: nowrap; overflow: hidden;
                  text-overflow: ellipsis; }}
-  .hero-sub {{ color: {TEXT_2}; margin: .1rem 0 0 0; font-size: .8rem; line-height: 1.25; }}
+  .hero-sub {{ color: {p.text_2}; margin: .1rem 0 0 0; font-size: .8rem; line-height: 1.25; }}
   .clock {{ text-align: right; }}
-  .clock .d {{ font-size: 1.75rem; font-weight: 700; color: {TEXT};
+  .clock .d {{ font-size: 1.75rem; font-weight: 700; color: {p.text};
               font-variant-numeric: tabular-nums;
               line-height: 1; letter-spacing: -0.5px; white-space: nowrap; }}
-  .clock .s {{ color: {TEXT_2}; font-size: .78rem; margin-top: .2rem; }}
-  [data-testid="stMetric"] {{ background: {PANEL}; border: 1px solid {GRID};
+  .clock .s {{ color: {p.text_2}; font-size: .78rem; margin-top: .2rem; }}
+  [data-testid="stMetric"] {{ background: {p.panel}; border: 1px solid {p.grid};
                               border-radius: 10px; padding: 8px 12px 6px 12px;
                               min-height: 80px; box-sizing: border-box; }}
   [data-testid="stMetricValue"] {{ font-size: 1.45rem; font-variant-numeric: tabular-nums; }}
-  [data-testid="stMetricLabel"] p {{ color: {TEXT_2}; font-size: .8rem; }}
+  [data-testid="stMetricLabel"] p {{ color: {p.text_2}; font-size: .8rem; }}
   [data-testid="stMetricDelta"] {{ font-size: .78rem; }}
   .legend {{ display: flex; flex-wrap: wrap; gap: 3px 10px; margin: 2px 0 0 0; }}
-  .chip {{ display: inline-flex; align-items: center; gap: 4px; color: {TEXT_2};
+  .chip {{ display: inline-flex; align-items: center; gap: 4px; color: {p.text_2};
            font-size: .74rem; white-space: nowrap; }}
   .dot {{ width: 10px; height: 10px; border-radius: 3px; display: inline-block; }}
-  .mix {{ font-size: .78rem; color: {TEXT}; line-height: 1.55; }}
+  .mix {{ font-size: .78rem; color: {p.text}; line-height: 1.55; }}
   .mix .dot {{ margin-right: 5px; vertical-align: -1px; }}
-  .mix .sub {{ color: {TEXT_2}; font-size: .72rem; }}
+  .mix .sub {{ color: {p.text_2}; font-size: .72rem; }}
   .feed {{ display: flex; flex-direction: column; gap: 6px; }}
-  .card {{ background: {PANEL}; border: 1px solid {GRID}; border-left: 4px solid {GRID};
+  .card {{ background: {p.panel}; border: 1px solid {p.grid}; border-left: 4px solid {p.grid};
            border-radius: 9px; padding: 6px 10px; }}
-  .card .hd {{ display: flex; justify-content: space-between; gap: 8px; color: {TEXT};
+  .card .hd {{ display: flex; justify-content: space-between; gap: 8px; color: {p.text};
                font-size: .84rem; }}
-  .card .when {{ color: {TEXT_2}; font-size: .74rem; white-space: nowrap; }}
-  .card code {{ font-size: .74rem; color: {TEXT_2}; background: transparent; }}
-  .card .meta {{ color: {TEXT_2}; font-size: .76rem; margin-top: 1px; }}
-  .card .detail {{ color: {TEXT}; font-size: .76rem; margin-top: 1px; opacity: .85; }}
-  .tour {{ background: linear-gradient(90deg, rgba(51,140,237,.18), rgba(51,140,237,.04));
-           border: 1px solid rgba(51,140,237,.45); border-radius: 10px; padding: 7px 14px; }}
-  .tour .t {{ font-weight: 700; color: {TEXT}; font-size: .95rem; }}
-  .tour .x {{ color: {TEXT}; opacity: .9; margin-top: 2px; font-size: .86rem;
+  .card .when {{ color: {p.text_2}; font-size: .74rem; white-space: nowrap; }}
+  .card code {{ font-size: .74rem; color: {p.text_2}; background: transparent; }}
+  .card .meta {{ color: {p.text_2}; font-size: .76rem; margin-top: 1px; }}
+  .card .detail {{ color: {p.text}; font-size: .76rem; margin-top: 1px; opacity: .85; }}
+  .tour {{ background: linear-gradient(90deg, {p.tour_bg_start}, {p.tour_bg_end});
+           border: 1px solid {p.tour_border}; border-radius: 10px; padding: 7px 14px; }}
+  .tour .t {{ font-weight: 700; color: {p.text}; font-size: .95rem; }}
+  .tour .x {{ color: {p.text}; opacity: .9; margin-top: 2px; font-size: .86rem;
               line-height: 1.3; }}
   .story-slot {{ height: 62px; overflow: hidden; }}
   .story-slot .tour {{ height: 100%; box-sizing: border-box; }}
   .story-slot .tour.next {{ background: transparent; border-style: dashed;
-                            border-color: {GRID}; }}
-  .story-slot .tour.next .t {{ color: {TEXT_2}; font-weight: 600; font-size: .9rem; }}
-  .story-slot .tour.next .x {{ color: {TEXT_2}; }}
+                            border-color: {p.grid}; }}
+  .story-slot .tour.next .t {{ color: {p.text_2}; font-weight: 600; font-size: .9rem; }}
+  .story-slot .tour.next .x {{ color: {p.text_2}; }}
   /* the model card */
-  .mcard {{ background: {PANEL}; border: 1px solid {GRID}; border-radius: 10px;
+  .mcard {{ background: {p.panel}; border: 1px solid {p.grid}; border-radius: 10px;
             padding: 8px 12px; }}
-  .mcard .mt {{ color: {TEXT}; font-weight: 700; font-size: .92rem; display: flex;
+  .mcard .mt {{ color: {p.text}; font-weight: 700; font-size: .92rem; display: flex;
                 justify-content: space-between; gap: 8px; }}
-  .mcard .mid {{ color: {TEXT_2}; font-weight: 400; font-size: .72rem; font-family: monospace; }}
+  .mcard .mid {{ color: {p.text_2}; font-weight: 400; font-size: .72rem; font-family: monospace; }}
   .mcard .mgrid {{ display: grid; grid-template-columns: auto 1fr; gap: 3px 10px;
                    margin-top: 5px; }}
-  .mcard .mk {{ color: {TEXT_2}; font-size: .76rem; white-space: nowrap; }}
-  .mcard .mv {{ color: {TEXT}; font-size: .78rem; line-height: 1.3; }}
+  .mcard .mk {{ color: {p.text_2}; font-size: .76rem; white-space: nowrap; }}
+  .mcard .mv {{ color: {p.text}; font-size: .78rem; line-height: 1.3; }}
   .mcard .mchips {{ display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px;
-                    padding-top: 5px; border-top: 1px solid {GRID}; }}
-  .mchip {{ display: inline-flex; align-items: center; gap: 5px; color: {TEXT_2};
+                    padding-top: 5px; border-top: 1px solid {p.grid}; }}
+  .mchip {{ display: inline-flex; align-items: center; gap: 5px; color: {p.text_2};
             font-size: .74rem; font-variant-numeric: tabular-nums; }}
   /* the fleet map: one fixed height for the playback image and the hover chart */
   .st-key-fleetmap [data-testid="stImage"] img {{ height: {MAP_HEIGHT}px !important;
@@ -993,24 +1769,28 @@ CSS = f"""
   .fbars {{ display: flex; flex-direction: column; gap: 3px; }}
   .frow {{ display: grid; grid-template-columns: minmax(0, 55%) 1fr 30px; gap: 6px;
            align-items: center; }}
-  .frow .fl {{ color: {TEXT}; font-size: .75rem; white-space: nowrap; overflow: hidden;
+  .frow .fl {{ color: {p.text}; font-size: .75rem; white-space: nowrap; overflow: hidden;
                text-overflow: ellipsis; text-align: right; }}
-  .frow .fb {{ background: {GRID}; border-radius: 3px; height: 9px; overflow: hidden; }}
-  .frow .fb span {{ display: block; height: 100%; background: {FEATURE_BAR};
+  .frow .fb {{ background: {p.grid}; border-radius: 3px; height: 9px; overflow: hidden; }}
+  .frow .fb span {{ display: block; height: 100%; background: {p.feature_bar};
                     border-radius: 3px; }}
-  .frow .fp {{ color: {TEXT_2}; font-size: .72rem; font-variant-numeric: tabular-nums; }}
+  .frow .fp {{ color: {p.text_2}; font-size: .72rem; font-variant-numeric: tabular-nums; }}
   .section .chip {{ margin-left: 8px; }}
   /* smooth playback: no grey-out of the page while Streamlit reruns, no running badge */
   .stale-element, [data-stale="true"] {{ opacity: 1 !important; transition: none !important; }}
   [data-testid="stStatusWidget"] {{ visibility: hidden; }}
-  .note {{ color: {TEXT_2}; font-size: .72rem; border-top: 1px solid {GRID}; margin-top: .4rem;
+  .note {{ color: {p.text_2}; font-size: .72rem; border-top: 1px solid {p.grid}; margin-top: .4rem;
            padding-top: .35rem; line-height: 1.35; }}
-  .section {{ color: {TEXT}; font-weight: 600; font-size: .9rem; line-height: 1.45;
+  .section {{ color: {p.text}; font-weight: 600; font-size: .9rem; line-height: 1.45;
               margin: 0 0 .3rem 0; padding-top: .1rem; white-space: nowrap; overflow: hidden;
               text-overflow: ellipsis; }}
-  .section .sub {{ color: {TEXT_2}; font-weight: 400; font-size: .76rem; }}
+  .section .sub {{ color: {p.text_2}; font-weight: 400; font-size: .76rem; }}
+{streamlit_overrides}
 </style>
 """
+
+
+CSS = css_for(DARK)
 
 
 def footer_html(start: dt.date, end: dt.date) -> str:
@@ -1140,8 +1920,9 @@ def humanize_feature(name: str) -> str:
     return " · ".join([_SMART_BASE[base], *parts]) if parts else _SMART_BASE[base]
 
 
-def model_card_html(model: dict[str, Any]) -> str:
+def model_card_html(model: dict[str, Any], theme: ThemeArg = "dark") -> str:
     """The model in a few lines: what it predicts, what it learned from, how it decides."""
+    p = get_palette(theme)
     w = model["windows"]
     d = {k: dt.date.fromisoformat(v) for k, v in w.items()}
     members = " + ".join(
@@ -1151,7 +1932,7 @@ def model_card_html(model: dict[str, Any]) -> str:
     )
     tiers = model["tiers"]
     chips = "".join(
-        f'<span class="mchip"><span class="dot" style="background:{RISK_RAMP[k]}"></span>'
+        f'<span class="mchip"><span class="dot" style="background:{p.risk_ramp[k]}"></span>'
         f"{RISK_LEVELS[k]} ≥ {tiers[name]:.3f}</span>"
         for k, name in zip(RISK_LEVELS, ("warn", "cordon", "migrate", "drain"), strict=True)
         if name in tiers
@@ -1216,8 +1997,10 @@ def risk_trend_chart(
     upto: dt.date,
     height: int = 165,
     legend: bool = True,
+    theme: ThemeArg = "dark",
 ) -> alt.Chart:
     """How many drives the model puts at each risk level, day by day, up to today."""
+    p = get_palette(theme)
     df = (
         counts.filter(pl.col("date") <= upto)
         .with_columns(
@@ -1229,25 +2012,25 @@ def risk_trend_chart(
     levels = list(RISK_LEVELS.values())
     color = alt.Color(
         "level:N",
-        scale=alt.Scale(domain=levels, range=[RISK_RAMP[k] for k in RISK_LEVELS]),
+        scale=alt.Scale(domain=levels, range=[p.risk_ramp[k] for k in RISK_LEVELS]),
         sort=levels,
-        legend=alt.Legend(orient="top", title=None, labelColor=TEXT, symbolType="square")
+        legend=alt.Legend(orient="top", title=None, labelColor=p.text, symbolType="square")
         if legend
         else None,
     )
     area = (
         alt.Chart(df)
-        .mark_area(opacity=0.9, stroke=SURFACE, strokeWidth=0.5)
+        .mark_area(opacity=0.9, stroke=p.surface, strokeWidth=0.5)
         .encode(
-            x=_x(dates),
+            x=_x(dates, p),
             y=alt.Y(
                 "n:Q",
                 stack="zero",
                 title=None,
                 axis=alt.Axis(
-                    labelColor=TEXT_2,
-                    gridColor=GRID,
-                    gridOpacity=0.5,
+                    labelColor=p.text_2,
+                    gridColor=p.grid,
+                    gridOpacity=p.grid_opacity,
                     domain=False,
                     ticks=False,
                     tickCount=4,
@@ -1320,9 +2103,14 @@ def pit_daily(pit: dict[str, Any]) -> pl.DataFrame:
 
 
 def model_perf_chart(
-    daily: pl.DataFrame, tier: str, dates: list[dt.date], upto: dt.date
+    daily: pl.DataFrame,
+    tier: str,
+    dates: list[dt.date],
+    upto: dt.date,
+    theme: ThemeArg = "dark",
 ) -> alt.LayerChart:
     """The model's precision and recall at one tier, each day so far (both shares, one axis)."""
+    p = get_palette(theme)
     names = {"precision": "Precision", "recall": "Recall"}
     long = (
         daily.filter((pl.col("tier") == tier) & (pl.col("date") <= upto))
@@ -1338,20 +2126,20 @@ def model_perf_chart(
     )
     color = alt.Color(
         "metric:N",
-        scale=alt.Scale(domain=list(names.values()), range=[PRECISION, RECALL]),
-        legend=alt.Legend(orient="top", title=None, labelColor=TEXT, symbolType="stroke"),
+        scale=alt.Scale(domain=list(names.values()), range=[p.precision, p.recall]),
+        legend=alt.Legend(orient="top", title=None, labelColor=p.text, symbolType="stroke"),
     )
     base = alt.Chart(long).encode(
-        x=_x(dates),
+        x=_x(dates, p),
         y=alt.Y(
             "value:Q",
             title=None,
             scale=alt.Scale(domain=[0, 1]),
             axis=alt.Axis(
                 format="%",
-                labelColor=TEXT_2,
-                gridColor=GRID,
-                gridOpacity=0.5,
+                labelColor=p.text_2,
+                gridColor=p.grid,
+                gridOpacity=p.grid_opacity,
                 domain=False,
                 ticks=False,
                 tickCount=5,
